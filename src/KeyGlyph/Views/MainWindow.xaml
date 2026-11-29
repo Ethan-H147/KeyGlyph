@@ -1,0 +1,176 @@
+<Window x:Class="KeyGlyph.Views.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:views="clr-namespace:KeyGlyph.Views" Title="KeyGlyph" Width="960" Height="700"
+        MinWidth="620" MinHeight="400" WindowStartupLocation="CenterScreen" Style="{StaticResource {x:Type Window}}"
+        Closing="WindowClosing" SourceInitialized="WindowReady" PreviewKeyDown="WindowKeyDown">
+    <Grid>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <Border Background="{DynamicResource BarBrush}" BorderBrush="{DynamicResource SoftLineBrush}" BorderThickness="0,0,0,1" Padding="22,11">
+            <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="30" Height="30" CornerRadius="7" Background="{DynamicResource AccentBrush}">
+                        <TextBlock Text="α" FontFamily="Segoe UI" FontWeight="Bold" FontSize="22" Foreground="{DynamicResource AccentInkBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-2,0,0"/>
+                    </Border>
+                    <TextBlock x:Name="BrandName" Text="KeyGlyph" FontWeight="SemiBold" FontSize="19" VerticalAlignment="Center" Margin="9,0,0,0"/>
+                    <Border Width="1" Height="21" Background="{DynamicResource LineBrush}" Margin="10,0"/>
+                </StackPanel>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <RadioButton x:Name="BindingsNav" Content="Bindings" Style="{StaticResource Tab}" GroupName="Page" Checked="Navigate"/>
+                    <RadioButton x:Name="KeyboardNav" Content="Keyboard layout" Style="{StaticResource Tab}" GroupName="Page" Checked="Navigate"/>
+                    <RadioButton x:Name="PacksNav" Content="Preset packs" Style="{StaticResource Tab}" GroupName="Page" Checked="Navigate" Margin="3,0,0,0"/>
+                </StackPanel>
+                <Button x:Name="PauseButton" Grid.Column="2" Click="PauseClick" Padding="9,4" Background="{DynamicResource FieldBrush}">
+                    <StackPanel Orientation="Horizontal">
+                        <Ellipse x:Name="StatusDot" Width="7" Height="7" Margin="0,0,7,0"/>
+                        <TextBlock x:Name="StatusText" FontSize="13" VerticalAlignment="Center"/>
+                        <Border Width="1" Height="13" Margin="9,0" Background="{DynamicResource LineBrush}"/>
+                        <TextBlock x:Name="PauseAction" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+            </Grid>
+        </Border>
+
+        <Grid Grid.Row="1" Margin="24,18,24,20">
+            <Grid x:Name="BindingsPage">
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+                <Grid Margin="0,0,0,16">
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="Bindings" Style="{StaticResource PageTitle}"/>
+                        <TextBlock x:Name="BindingCount" Style="{StaticResource Caption}" Margin="1,2,0,0" AutomationProperties.LiveSetting="Polite"/>
+                    </StackPanel>
+                    <Button x:Name="AddButton" Grid.Column="1" Style="{StaticResource Primary}" VerticalAlignment="Center" Click="AddClick" AutomationProperties.Name="Add binding">
+                        <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" Style="{StaticResource IconText}" FontSize="13"/><TextBlock Text="Add binding" Margin="8,0,0,0"/></StackPanel>
+                    </Button>
+                </Grid>
+                <Grid Grid.Row="1" Margin="0,0,0,12">
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                    <Border x:Name="SearchShell" MinHeight="40" CornerRadius="6"
+                            Background="{DynamicResource FieldBrush}" BorderThickness="1" Margin="0,0,14,0" MouseLeftButtonDown="FocusSearch">
+                        <Border.Style><Style TargetType="Border">
+                            <Setter Property="BorderBrush" Value="{DynamicResource LineBrush}"/>
+                            <Style.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}"/></Trigger></Style.Triggers>
+                        </Style></Border.Style>
+                        <Grid>
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition/><ColumnDefinition Width="34"/></Grid.ColumnDefinitions>
+                            <TextBlock Text="&#xE721;" HorizontalAlignment="Center" IsHitTestVisible="False" Style="{StaticResource IconText}" FontSize="15" Foreground="{DynamicResource MutedBrush}"/>
+                            <Grid Grid.Column="1">
+                                <TextBox x:Name="SearchBox" Background="Transparent" BorderThickness="0" Padding="0" MinHeight="0" TextChanged="SearchChanged" AutomationProperties.Name="Search bindings"/>
+                                <TextBlock x:Name="SearchHint" Text="Search bindings" Margin="2,0,0,0" FontSize="{Binding FontSize, ElementName=SearchBox}" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{DynamicResource MutedBrush}"/>
+                            </Grid>
+                            <Button x:Name="ClearSearch" Grid.Column="2" Style="{StaticResource Quiet}" Content="&#xE711;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"
+                                    MinHeight="28" Width="28" Height="28" Padding="0" Visibility="Hidden" Click="ClearClick" ToolTip="Clear search" AutomationProperties.Name="Clear search"/>
+                        </Grid>
+                    </Border>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="ImportButton" Style="{StaticResource Quiet}" Click="ImportClick" AutomationProperties.Name="Import JSON">
+                            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE896;" Style="{StaticResource IconText}" FontSize="14"/><TextBlock Text="Import JSON" Margin="7,0,0,0"/></StackPanel>
+                        </Button>
+                        <Button x:Name="ExportButton" Style="{StaticResource Quiet}" Click="ExportClick" Margin="3,0,0,0" AutomationProperties.Name="Export JSON">
+                            <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE898;" Style="{StaticResource IconText}" FontSize="14"/><TextBlock Text="Export JSON" Margin="7,0,0,0"/></StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+                <Border Grid.Row="2" Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource SoftLineBrush}" BorderThickness="1" CornerRadius="6" Padding="1">
+                    <Grid>
+                        <Grid.RowDefinitions><RowDefinition/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                        <DataGrid x:Name="BindingsGrid" HeadersVisibility="Column" AutoGenerateColumns="False" IsReadOnly="True"
+                                  CanUserAddRows="False" CanUserDeleteRows="False" CanUserReorderColumns="False" CanUserResizeColumns="False" CanUserResizeRows="False" CanUserSortColumns="False"
+                                  MinRowHeight="48" BorderThickness="0" Background="{DynamicResource SurfaceBrush}" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource SoftLineBrush}"
+                                  SelectionMode="Single" SelectionUnit="FullRow" RowHeaderWidth="0" SelectionChanged="SelectionChanged" MouseDoubleClick="RowDoubleClick" PreviewKeyDown="GridKeyDown"
+                                  AutomationProperties.Name="Symbol bindings" ScrollViewer.HorizontalScrollBarVisibility="Auto">
+                            <DataGrid.Columns>
+                                <DataGridTemplateColumn Header="Symbol" Width="76"><DataGridTemplateColumn.CellTemplate><DataTemplate>
+                                    <TextBlock Text="{Binding OutputPreview}" ToolTip="{Binding Output}" Style="{StaticResource CellText}" FontSize="26" FontFamily="{StaticResource SymbolFont}" Foreground="{DynamicResource AccentBrush}"/>
+                                </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="Name" Width="1.05*" MinWidth="74"><DataGridTemplateColumn.CellTemplate><DataTemplate>
+                                    <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" Style="{StaticResource CellText}" FontWeight="SemiBold"/>
+                                </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="Shortcut" Width="1.45*" MinWidth="120"><DataGridTemplateColumn.CellTemplate><DataTemplate>
+                                    <ItemsControl ItemsSource="{Binding Shortcut.KeyNames}" ToolTip="{Binding ShortcutText}" AutomationProperties.Name="{Binding ShortcutText}" Focusable="False">
+                                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate><DataTemplate>
+                                            <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="1,1,1,2" CornerRadius="4" Background="{DynamicResource RaisedBrush}" Padding="6,2" Margin="0,2,4,2">
+                                                <TextBlock Text="{Binding}" FontSize="12" FontWeight="SemiBold"/>
+                                            </Border>
+                                        </DataTemplate></ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="Category" Width="1.05*" MinWidth="88"><DataGridTemplateColumn.CellTemplate><DataTemplate>
+                                    <TextBlock Text="{Binding Category}" ToolTip="{Binding Category}" Style="{StaticResource CellText}" Foreground="{DynamicResource MutedBrush}"/>
+                                </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                                <DataGridTemplateColumn Header="Enabled" Width="78"><DataGridTemplateColumn.CellTemplate><DataTemplate>
+                                    <CheckBox Style="{StaticResource Switch}" HorizontalAlignment="Left" IsChecked="{Binding Enabled, Mode=OneWay}" Checked="EnabledChanged" Unchecked="EnabledChanged"
+                                              AutomationProperties.Name="{Binding Name, StringFormat='Enable {0}'}" ToolTip="{Binding Name, StringFormat='Enable or disable {0}'}"/>
+                                </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+                            </DataGrid.Columns>
+                        </DataGrid>
+                        <StackPanel x:Name="EmptyPanel" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="8,32,8,4">
+                            <TextBlock x:Name="EmptyState" Text="No matching bindings" TextAlignment="Center" FontSize="16" FontWeight="SemiBold"/>
+                            <Button x:Name="EmptyAction" Content="Clear search" HorizontalAlignment="Center" Margin="0,10,0,0" Click="EmptyClick"/>
+                        </StackPanel>
+                        <Border x:Name="SelectionBar" Grid.Row="1" Background="{DynamicResource BarBrush}" BorderBrush="{DynamicResource SoftLineBrush}" BorderThickness="0,1,0,0" Padding="10,6" Visibility="Collapsed">
+                            <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <TextBlock x:Name="ResultCount" Style="{StaticResource Caption}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" Margin="2,0,10,0"/>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                                    <Button x:Name="DeleteButton" Content="Delete" Style="{StaticResource Quiet}" Click="DeleteClick"/>
+                                    <Button x:Name="EditButton" Content="Edit binding" Click="EditClick" Margin="7,0,0,0"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Border>
+            </Grid>
+
+            <views:KeyboardLayout x:Name="KeyboardPage" Visibility="Collapsed"/>
+            <Grid x:Name="PacksPage" Visibility="Collapsed">
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
+                <StackPanel Margin="0,0,0,18">
+                    <TextBlock Text="Preset packs" Style="{StaticResource PageTitle}"/>
+                    <TextBlock Text="Enable a collection or restore its factory bindings." Style="{StaticResource Caption}" Margin="1,2,0,0"/>
+                </StackPanel>
+                <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <StackPanel>
+                    <Border BorderBrush="{DynamicResource SoftLineBrush}" BorderThickness="1" Background="{DynamicResource SurfaceBrush}" CornerRadius="7" Padding="14" Margin="0,0,1,10">
+                        <StackPanel>
+                            <TextBlock Text="Alphabet mode" FontSize="17" FontWeight="SemiBold"/>
+                            <WrapPanel Margin="0,6,0,4" AutomationProperties.Name="Typing alphabet">
+                                <RadioButton x:Name="ChooseGreek" Content="Greek  ·  αβγ" AutomationProperties.Name="Greek" Style="{StaticResource Tab}" GroupName="TypingAlphabet" Checked="AlphabetSelected"/>
+                                <RadioButton x:Name="ChooseCyrillic" Content="Cyrillic  ·  абв" AutomationProperties.Name="Cyrillic" Style="{StaticResource Tab}" GroupName="TypingAlphabet" Checked="AlphabetSelected"/>
+                            </WrapPanel>
+                            <TextBlock x:Name="AlphabetExample" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                            <TextBlock Text="Alphabet toggle" FontWeight="SemiBold" Margin="0,12,0,0"/>
+                            <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,3,0,6" Text="Press this key alone to enter alphabet mode, even with the shortcut packs disabled. Press it again for ordinary typing."/>
+                            <WrapPanel x:Name="ToggleKeys" AutomationProperties.Name="Alphabet toggle"/>
+                        </StackPanel>
+                    </Border>
+                    <ItemsControl x:Name="PackList"><ItemsControl.ItemTemplate><DataTemplate>
+                        <Border BorderBrush="{DynamicResource SoftLineBrush}" BorderThickness="1" Background="{DynamicResource SurfaceBrush}" CornerRadius="7" Padding="14" Margin="0,0,1,10">
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <Border MinWidth="84" MinHeight="52" Padding="9,4" CornerRadius="5" Background="{DynamicResource AccentSurface}" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Pack.Sample}" FontFamily="{StaticResource SymbolFont}" FontSize="19" TextAlignment="Center" VerticalAlignment="Center" Foreground="{DynamicResource AccentBrush}"/>
+                                </Border>
+                                <StackPanel Grid.Column="1" Margin="15,0,8,0" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Pack.Title}" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{Binding CountText}" Style="{StaticResource Caption}" Margin="0,3,0,0"/>
+                                </StackPanel>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Button Content="Reset" Style="{StaticResource Quiet}" Click="ResetPack" ToolTip="Restore this pack’s factory bindings and enabled states" AutomationProperties.Name="{Binding Pack.Title, StringFormat='Reset {0}'}"/>
+                                    <Button Content="{Binding ActionText}" MinWidth="88" Click="TogglePack" Margin="6,0,0,0" AutomationProperties.Name="{Binding ActionName}"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                    </DataTemplate></ItemsControl.ItemTemplate></ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
+            </Grid>
+        </Grid>
+        <Border x:Name="NoticeBar" Grid.Row="2" Visibility="Collapsed" Background="{DynamicResource BarBrush}" BorderBrush="{DynamicResource SoftLineBrush}" BorderThickness="0,1,0,0" Padding="22,5,12,5">
+            <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBlock x:Name="Notice" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="13" AutomationProperties.LiveSetting="Polite"/>
+                <Button Grid.Column="1" Style="{StaticResource Quiet}" MinWidth="28" MinHeight="28" Padding="3" Click="DismissNotice" Content="&#xE711;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" AutomationProperties.Name="Dismiss message"/>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

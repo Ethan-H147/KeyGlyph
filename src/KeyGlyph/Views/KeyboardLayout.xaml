@@ -1,0 +1,40 @@
+<UserControl x:Class="KeyGlyph.Views.KeyboardLayout"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Foreground="{DynamicResource InkBrush}">
+    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel>
+            <Grid>
+                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <TextBlock Text="Keyboard layout" Style="{StaticResource PageTitle}"/>
+                <Button x:Name="ResetLayout" Grid.Column="1" Content="Restore default layout" Click="ResetLayoutClick" VerticalAlignment="Center"/>
+            </Grid>
+            <TextBlock x:Name="ModeHint" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,15"/>
+            <WrapPanel x:Name="Layers" AutomationProperties.Name="Keyboard preview layers" Margin="0,0,0,12"/>
+            <Border Background="{DynamicResource BarBrush}" BorderBrush="{DynamicResource SoftLineBrush}"
+                    BorderThickness="1" CornerRadius="9" Padding="9">
+                <StackPanel>
+                    <DockPanel Margin="4,1,4,8">
+                        <TextBlock x:Name="LayerTitle" FontWeight="SemiBold"/>
+                        <TextBlock Text="US QWERTY" Style="{StaticResource Caption}" HorizontalAlignment="Right"/>
+                    </DockPanel>
+                    <StackPanel x:Name="Board" KeyboardNavigation.DirectionalNavigation="Contained" KeyboardNavigation.TabNavigation="Once"/>
+                    <StackPanel x:Name="ExtraSection" Visibility="Collapsed" Margin="3,9,3,0">
+                        <TextBlock Text="Other bound keys" Style="{StaticResource Caption}"/>
+                        <WrapPanel x:Name="ExtraKeys"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+            <Border Background="{DynamicResource SurfaceBrush}" BorderBrush="{DynamicResource SoftLineBrush}"
+                    BorderThickness="1" CornerRadius="7" Padding="14,11" Margin="0,12,0,0">
+                <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <StackPanel AutomationProperties.LiveSetting="Polite">
+                    <TextBlock x:Name="DetailTitle" FontWeight="SemiBold" FontSize="16" TextWrapping="Wrap"/>
+                    <TextBlock x:Name="DetailText" Style="{StaticResource Caption}" Margin="0,3,0,0" TextWrapping="Wrap"/>
+                </StackPanel>
+                <Button x:Name="EditKey" Grid.Column="1" Content="Edit key" Style="{StaticResource Primary}" Click="EditKeyClick" Margin="12,0,0,0" VerticalAlignment="Center"/>
+                </Grid>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

@@ -1,0 +1,22 @@
+<Window x:Class="KeyGlyph.Views.LayoutKeyEditor" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Edit alphabet key" Width="450" SizeToContent="Height" ResizeMode="NoResize" WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False" Style="{StaticResource {x:Type Window}}" SourceInitialized="WindowReady" Closed="WindowClosed">
+    <StackPanel>
+        <StackPanel Margin="20,16,20,14">
+            <TextBlock x:Name="Heading" FontSize="21" FontWeight="SemiBold"/>
+            <Label Content="_Output text" Target="{Binding ElementName=OutputBox}" Padding="0" Margin="0,14,0,5" Foreground="{DynamicResource InkBrush}"/>
+            <TextBox x:Name="OutputBox" Height="65" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Output text"/>
+            <TextBlock Text="Leave empty to use the key’s ordinary output." Style="{StaticResource Caption}" Margin="0,6,0,0"/>
+            <TextBlock x:Name="ErrorText" Visibility="Collapsed" TextWrapping="Wrap" Foreground="{DynamicResource WarningBrush}" Margin="0,7,0,0"/>
+        </StackPanel>
+        <Border BorderBrush="{DynamicResource SoftLineBrush}" BorderThickness="0,1,0,0" Padding="16,10" Background="{DynamicResource BarBrush}">
+            <DockPanel>
+                <Button x:Name="RestoreKey" Content="Restore default key" Style="{StaticResource Quiet}" DockPanel.Dock="Left" Click="RestoreClick"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="Cancel" IsCancel="True"/>
+                    <Button x:Name="Save" Content="Save key" Style="{StaticResource Primary}" Margin="8,0,0,0" Click="SaveClick" IsDefault="True"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+    </StackPanel>
+</Window>

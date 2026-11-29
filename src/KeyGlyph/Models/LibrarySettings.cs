@@ -1,0 +1,118 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.Json.Serialization;
+
+namespace KeyGlyph.Models;
+
+public enum TypingAlphabet { Greek, Cyrillic }
+
+public sealed record AlphabetKeyOverride
+{
+    public required TypingAlphabet Alphabet { get; init; }
+    public required System.Windows.Input.Key Key { get; init; }
+    public bool Shift { get; init; }
+    public required string Output { get; init; }
+}
+
+public sealed record SymbolBinding
+{
+    public required string Id { get; init; }
+    public required Shortcut Shortcut { get; init; }
+    public required string Output { get; init; }
+    public required string Name { get; init; }
+    public required string Category { get; init; }
+    public bool Enabled { get; init; } = true;
+    [JsonIgnore] public string ShortcutText => Shortcut.ToString();
+    [JsonIgnore] public string OutputPreview => Preview(Output);
+    internal static string Preview(string output) => output == " " ? "␠" : output.ReplaceLineEndings("↵").Replace('\t', '⇥');
+}
+
+public sealed record LibrarySettings
+{
+    public const int CurrentVersion = 1;
+    public const int MaxOutputLength = 1024;
+    public required int Version { get; init; }
+    public bool Paused { get; init; }
+    public System.Windows.Input.Key AlphabetToggleKey { get; init; } = System.Windows.Input.Key.F8;
+    public TypingAlphabet Alphabet { get; init; } = TypingAlphabet.Greek;
+    public bool RunAtStartup { get; init; }
+    public required IReadOnlyList<SymbolBinding> Bindings { get; init; }
+    public IReadOnlyList<AlphabetKeyOverride> AlphabetOverrides { get; init; } = [];
+
+    public LibrarySettings Checked()
+    {
+        if (Version != CurrentVersion)
+            throw new NotSupportedException($"Bindings file version {Version} is unsupported. This version of KeyGlyph reads version {CurrentVersion}.");
+        if (AlphabetToggleKey != System.Windows.Input.Key.None && AlphabetToggleKey is < System.Windows.Input.Key.F1 or > System.Windows.Input.Key.F12)
+            throw new InvalidDataException("Choose Off or F1 through F12 for the alphabet toggle.");
+        if (!Enum.IsDefined(Alphabet)) throw new InvalidDataException("Choose Greek or Cyrillic for alphabet mode.");
+        if (AlphabetOverrides is null || AlphabetOverrides.Count > 1024)
+            throw new InvalidDataException("A library can contain up to 1,024 alphabet key assignments.");
+        var positions = new HashSet<(TypingAlphabet, System.Windows.Input.Key, bool)>();
+        foreach (var item in AlphabetOverrides)
+        {
+            if (item is null || !Enum.IsDefined(item.Alphabet) || !Shortcut.IsTrigger(item.Key) ||
+                !positions.Add((item.Alphabet, item.Key, item.Shift)))
+                throw new InvalidDataException("Each alphabet assignment needs a supported key and a unique position.");
+            if (item.Output != string.Empty && !ValidOutput(item.Output))
+                throw new InvalidDataException($"Enter valid Unicode text of up to {MaxOutputLength:N0} UTF-16 units.");
+        }
+        if (Bindings is null || Bindings.Count > 4096)
+            throw new InvalidDataException("A library must contain a list of up to 4,096 bindings.");
+
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var enabled = new Dictionary<Shortcut, string>();
+        foreach (var binding in Bindings)
+        {
+            if (binding is null || string.IsNullOrWhiteSpace(binding.Id) || binding.Id.Length > 128 || !ids.Add(binding.Id))
+                throw new InvalidDataException("Each binding needs a unique ID of up to 128 characters.");
+            if (string.IsNullOrWhiteSpace(binding.Name) || binding.Name.Length > 120 ||
+                string.IsNullOrWhiteSpace(binding.Category) || binding.Category.Length > 80)
+                throw new InvalidDataException("Enter a name of up to 120 characters and a category of up to 80 characters.");
+            if (!binding.Shortcut.IsValid || binding.Shortcut == Shortcut.Pause)
+                throw new InvalidDataException($"Choose a supported shortcut for {binding.Name}. {Shortcut.Pause} is reserved for pause and resume.");
+            if (!ValidOutput(binding.Output))
+                throw new InvalidDataException($"Enter valid Unicode text of 1 to {MaxOutputLength:N0} UTF-16 units for {binding.Name}.");
+            if (binding.Enabled && !enabled.TryAdd(binding.Shortcut, binding.Name))
+                throw new InvalidDataException($"{binding.Shortcut} is assigned to both “{enabled[binding.Shortcut]}” and “{binding.Name}”. Disable one binding or choose another shortcut.");
+        }
+        return this;
+    }
+
+    private static bool ValidOutput(string? value)
+    {
+        if (string.IsNullOrEmpty(value) || value.Length > MaxOutputLength || value.Contains('\0')) return false;
+        var remaining = value.AsSpan();
+        while (!remaining.IsEmpty)
+        {
+            if (Rune.DecodeFromUtf16(remaining, out _, out var consumed) != System.Buffers.OperationStatus.Done)
+                return false;
+            remaining = remaining[consumed..];
+        }
+        return true;
+    }
+
+    public LibrarySettings SetAlphabetOutput(TypingAlphabet alphabet, System.Windows.Input.Key key, bool shift, string? output)
+    {
+        var edits = AlphabetOverrides.Where(e => e.Alphabet != alphabet || e.Key != key || e.Shift != shift).ToList();
+        if (output is not null) edits.Add(new() { Alphabet = alphabet, Key = key, Shift = shift, Output = output });
+        return this with { AlphabetOverrides = edits };
+    }
+
+    public LibrarySettings ResetAlphabet(TypingAlphabet alphabet) => this with
+    {
+        AlphabetOverrides = AlphabetOverrides.Where(e => e.Alphabet != alphabet).ToArray()
+    };
+
+    public LibrarySettings Upsert(SymbolBinding binding)
+    {
+        var rows = Bindings.ToList();
+        int index = rows.FindIndex(row => row.Id == binding.Id);
+        if (index < 0) rows.Add(binding);
+        else rows[index] = binding;
+        return (this with { Bindings = rows }).Checked();
+    }
+}

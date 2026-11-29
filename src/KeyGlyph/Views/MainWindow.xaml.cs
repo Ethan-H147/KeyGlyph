@@ -1,0 +1,308 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Linq;
+using System.Text;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Media;
+using KeyGlyph.Models;
+using KeyGlyph.Storage;
+using Microsoft.Win32;
+
+namespace KeyGlyph.Views;
+
+public partial class MainWindow : Window
+{
+    private sealed record PackRow(PresetPack Pack, int Enabled)
+    {
+        public bool AllEnabled => Enabled == Pack.Defaults.Count;
+        public string CountText => $"{Enabled} of {Pack.Defaults.Count} enabled";
+        public string ActionText => AllEnabled ? "Disable all" : "Enable all";
+        public string ActionName => $"{ActionText} bindings in {Pack.Title}";
+    }
+
+    private readonly App _app;
+    private ObservableCollection<SymbolBinding> _rows = new();
+    private ICollectionView _view = null!;
+    private IReadOnlyList<SymbolBinding>? _displayed;
+    private string _query = "", _shortcutQuery = "";
+    private bool _ready;
+    internal OpenFileDialog ImportDialog { get; } = new()
+    {
+        Filter = "KeyGlyph bindings (*.json)|*.json|All files (*.*)|*.*", Title = "Import bindings",
+        ClientGuid = new Guid("37EB899D-0B98-4CBB-A82E-4A7BBF26F9BC")
+    };
+    internal SaveFileDialog ExportDialog { get; } = new()
+    {
+        Filter = "KeyGlyph bindings (*.json)|*.json", FileName = "bindings.json", Title = "Export bindings",
+        DefaultExt = ".json", ClientGuid = new Guid("4B15F142-198F-4A6E-B1A9-05B815548BBA")
+    };
+
+    internal MainWindow(App app)
+    {
+        _app = app;
+        InitializeComponent();
+        SizeChanged += (_, _) => BrandName.Visibility = ActualWidth < 750 ? Visibility.Collapsed : Visibility.Visible;
+        foreach (var key in new[] { Key.None }.Concat(Enumerable.Range((int)Key.F1, 12).Select(i => (Key)i)))
+        {
+            var label = key == Key.None ? "Off" : key.ToString();
+            var choice = new RadioButton
+            {
+                Content = label, Tag = key, GroupName = "AlphabetToggleKey", Style = (Style)FindResource("Tab"),
+                Padding = new Thickness(8, 4, 8, 4), Margin = new Thickness(0, 0, 2, 0)
+            };
+            AutomationProperties.SetName(choice, $"Alphabet toggle {label}");
+            choice.Checked += ToggleKeyChanged;
+            ToggleKeys.Children.Add(choice);
+        }
+        _ready = true;
+        BindingsNav.IsChecked = true;
+        _app.SettingsChanged += Refresh;
+        Refresh();
+    }
+
+    private void Refresh()
+    {
+        var settings = _app.Settings;
+        if (KeyboardNav.IsChecked == true) KeyboardPage.ShowLibrary(settings);
+        if (!ReferenceEquals(_displayed, settings.Bindings))
+        {
+            string? selected = (BindingsGrid.SelectedItem as SymbolBinding)?.Id;
+            if (_displayed is not null && _rows.Select(r => r.Id).SequenceEqual(settings.Bindings.Select(r => r.Id)))
+            {
+                for (int i = 0; i < _rows.Count; i++)
+                    if (_rows[i] != settings.Bindings[i]) _rows[i] = settings.Bindings[i];
+            }
+            else
+            {
+                _rows = new(settings.Bindings);
+                _view = CollectionViewSource.GetDefaultView(_rows);
+                _view.Filter = Matches;
+                BindingsGrid.ItemsSource = _view;
+            }
+            _displayed = settings.Bindings;
+            if (selected is not null) BindingsGrid.SelectedItem = _rows.FirstOrDefault(b => b.Id == selected && Matches(b));
+            PackList.ItemsSource = Presets.All.Select(p => new PackRow(p, _rows.Count(b => b.Enabled && p.Contains(b)))).ToArray();
+        }
+        StatusDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, settings.Paused ? "WarningBrush" : "ActiveBrush");
+        foreach (RadioButton choice in ToggleKeys.Children) choice.IsChecked = (Key)choice.Tag == settings.AlphabetToggleKey;
+        (settings.Alphabet == TypingAlphabet.Greek ? ChooseGreek : ChooseCyrillic).IsChecked = true;
+        AlphabetExample.Text = settings.Alphabet == TypingAlphabet.Greek ? "A types α. Shift + A types Α."
+            : "Russian ЙЦУКЕН layout. F types а. Shift + F types А.";
+        StatusText.Text = settings.Paused ? "Shortcuts paused" : _app.Keyboard.AlphabetActive ? $"{settings.Alphabet} typing" : "Shortcuts active";
+        PauseAction.Text = settings.Paused ? "Resume" : "Pause";
+        string action = settings.Paused ? "Resume shortcuts" : "Pause shortcuts";
+        PauseButton.ToolTip = $"{action} ({Shortcut.Pause})";
+        AutomationProperties.SetName(PauseButton, action);
+        UpdateSelection();
+    }
+
+    private bool Matches(object item)
+    {
+        if (_query.Length == 0) return true;
+        var row = (SymbolBinding)item;
+        return row.Name.Contains(_query, StringComparison.OrdinalIgnoreCase) ||
+            row.Output.Contains(_query, StringComparison.OrdinalIgnoreCase) ||
+            row.Category.Contains(_query, StringComparison.OrdinalIgnoreCase) ||
+            (_shortcutQuery.Length > 0 && Compact(row.ShortcutText).Contains(_shortcutQuery, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static string Compact(string value) => value.Replace(" ", "").Replace("+", "");
+
+    private void SearchChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!_ready) return;
+        _query = SearchBox.Text.Trim();
+        _shortcutQuery = Compact(_query);
+        SearchHint.Visibility = SearchBox.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        ClearSearch.Visibility = SearchBox.Text.Length == 0 ? Visibility.Hidden : Visibility.Visible;
+        _view.Refresh();
+        UpdateSelection();
+    }
+
+    private void ClearClick(object sender, RoutedEventArgs e) { SearchBox.Clear(); SearchBox.Focus(); }
+    private void FocusSearch(object sender, MouseButtonEventArgs e) => SearchBox.Focus();
+    private void EmptyClick(object sender, RoutedEventArgs e)
+    {
+        if (_query.Length > 0) ClearClick(sender, e);
+        else OpenEditor(null);
+    }
+    private void SelectionChanged(object sender, SelectionChangedEventArgs e) { if (_ready) UpdateSelection(); }
+
+    private void UpdateSelection()
+    {
+        var row = BindingsGrid.SelectedItem as SymbolBinding;
+        SelectionBar.Visibility = row is null ? Visibility.Collapsed : Visibility.Visible;
+        int count = BindingsGrid.Items.Count;
+        EmptyPanel.Visibility = count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        EmptyState.Text = _query.Length > 0 ? "No matching bindings" : "No bindings yet";
+        EmptyAction.Content = _query.Length > 0 ? "Clear search" : "Add binding";
+        BindingCount.Text = _query.Length == 0 ? $"{_rows.Count(b => b.Enabled)} of {_rows.Count} bindings enabled"
+            : $"{count} {(count == 1 ? "match" : "matches")} in {_rows.Count} bindings";
+        if (row is null) return;
+        var codes = row.Output.EnumerateRunes().Take(7).ToArray();
+        ResultCount.Text = $"{row.Name}  ·  " + string.Join("  ", codes.Take(6).Select(r => $"U+{r.Value:X4}"))
+            + (codes.Length > 6 ? "  …" : "");
+    }
+
+    private void Navigate(object sender, RoutedEventArgs e)
+    {
+        if (!_ready) return;
+        bool library = BindingsNav.IsChecked == true;
+        BindingsPage.Visibility = library ? Visibility.Visible : Visibility.Collapsed;
+        PacksPage.Visibility = PacksNav.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        KeyboardPage.Visibility = KeyboardNav.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        if (KeyboardNav.IsChecked == true) KeyboardPage.ShowLibrary(_app.Settings);
+        NoticeBar.Visibility = Visibility.Collapsed;
+    }
+
+    private void AlphabetSelected(object sender, RoutedEventArgs e)
+    {
+        var alphabet = sender == ChooseGreek ? TypingAlphabet.Greek : TypingAlphabet.Cyrillic;
+        if (_ready && alphabet != _app.Settings.Alphabet && !_app.TryChange(s => s with { Alphabet = alphabet }, out var error))
+        {
+            Refresh();
+            ShowNotice(error, true);
+        }
+    }
+
+    private void ToggleKeyChanged(object sender, RoutedEventArgs e)
+    {
+        var key = (Key)((RadioButton)sender).Tag;
+        if (key != _app.Settings.AlphabetToggleKey && !_app.TryChange(s => s with { AlphabetToggleKey = key }, out var error))
+        {
+            Refresh();
+            ShowNotice(error, true);
+        }
+    }
+
+    private void PauseClick(object sender, RoutedEventArgs e) => _app.TogglePause();
+
+    private void EnabledChanged(object sender, RoutedEventArgs e)
+    {
+        var check = (CheckBox)sender;
+        bool enabled = check.IsChecked == true;
+        if (!_ready || check.DataContext is not SymbolBinding row || row.Enabled == enabled) return;
+        if (!_app.TryChange(s => s.Upsert(row with { Enabled = enabled }), out var error))
+        {
+            check.GetBindingExpression(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty)?.UpdateTarget();
+            ShowNotice(error, true);
+        }
+        else NoticeBar.Visibility = Visibility.Collapsed;
+    }
+
+    private void TogglePack(object sender, RoutedEventArgs e)
+    {
+        var row = (PackRow)((FrameworkElement)sender).DataContext;
+        ApplyPack(row, row.AllEnabled ? PackAction.Disable : PackAction.Enable);
+    }
+    private void ResetPack(object sender, RoutedEventArgs e) => ApplyPack((PackRow)((FrameworkElement)sender).DataContext, PackAction.Reset);
+    private void ApplyPack(PackRow row, PackAction action)
+    {
+        if (!_app.TryChange(s => row.Pack.Apply(s, action), out var error)) ShowNotice(error, true);
+        else ShowNotice($"{row.Pack.Title} {action switch { PackAction.Enable => "enabled", PackAction.Disable => "disabled", _ => "restored to its defaults" }}.");
+    }
+
+    private void AddClick(object sender, RoutedEventArgs e) => OpenEditor(null);
+    private void EditClick(object sender, RoutedEventArgs e) { if (BindingsGrid.SelectedItem is SymbolBinding row) OpenEditor(row); }
+    private void RowDoubleClick(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject source && ItemsControl.ContainerFromElement(BindingsGrid, source) is DataGridRow row
+            && row.Item is SymbolBinding item && !IsSwitch(source)) OpenEditor(item);
+    }
+    private static bool IsSwitch(DependencyObject? element)
+    {
+        while (element is Visual && element is not DataGridCell)
+        {
+            if (element is CheckBox) return true;
+            element = VisualTreeHelper.GetParent(element);
+        }
+        return false;
+    }
+    private void GridKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter && BindingsGrid.SelectedItem is SymbolBinding row)
+        {
+            e.Handled = true;
+            OpenEditor(row);
+        }
+    }
+
+    private void WindowKeyDown(object sender, KeyEventArgs e)
+    {
+        if (BindingsNav.IsChecked != true) return;
+        if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            SearchBox.Focus();
+            SearchBox.SelectAll();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape && SearchBox.IsKeyboardFocused && SearchBox.Text.Length > 0)
+        {
+            SearchBox.Clear();
+            e.Handled = true;
+        }
+    }
+
+    private void OpenEditor(SymbolBinding? existing)
+    {
+        var editor = new BindingEditor(_app, existing) { Owner = this };
+        if (editor.ShowDialog() != true) return;
+        var saved = _rows.FirstOrDefault(b => b.Id == editor.SavedId);
+        if (saved is not null && Matches(saved)) { BindingsGrid.SelectedItem = saved; BindingsGrid.ScrollIntoView(saved); }
+        ShowNotice(existing is null ? "Binding added." : "Binding saved.");
+    }
+
+    private void DeleteClick(object sender, RoutedEventArgs e)
+    {
+        if (BindingsGrid.SelectedItem is not SymbolBinding row) return;
+        if (!ConfirmDialog.Ask(this, "Delete binding?", $"Remove “{row.Name}” ({row.Shortcut}) from your library?", "Delete binding")) return;
+        if (!_app.TryChange(s => s with { Bindings = s.Bindings.Where(b => b.Id != row.Id).ToArray() }, out var error)) ShowNotice(error, true);
+        else ShowNotice("Binding deleted.");
+    }
+
+    private void ImportClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = ImportDialog;
+        if (dialog.ShowDialog(this) != true) return;
+        try
+        {
+            var imported = SettingsStore.Read(dialog.FileName);
+            string startup = imported.RunAtStartup ? "on" : "off";
+            string pause = imported.Paused ? "paused" : "active";
+            if (!ConfirmDialog.Ask(this, "Replace your library?", $"Import {imported.Bindings.Count} bindings. Shortcuts will be {pause} and Run at Startup will be {startup}. Selected alphabet: {imported.Alphabet}. Alphabet toggle: {(imported.AlphabetToggleKey == Key.None ? "Off" : imported.AlphabetToggleKey.ToString())}.", "Replace library")) return;
+            if (!_app.TryChange(_ => imported, out var error, applyPause: true)) ShowNotice(error, true);
+            else ShowNotice($"Imported {imported.Bindings.Count} bindings.");
+        }
+        catch (Exception ex) when (App.IsSettingsError(ex)) { ShowNotice($"Import failed. {ex.Message}", true); }
+    }
+
+    private void ExportClick(object sender, RoutedEventArgs e)
+    {
+        var dialog = ExportDialog;
+        if (dialog.ShowDialog(this) != true) return;
+        try { SettingsStore.Write(dialog.FileName, _app.Settings); ShowNotice($"Exported {_rows.Count} bindings to {dialog.FileName}."); }
+        catch (Exception ex) when (App.IsSettingsError(ex)) { ShowNotice($"Export failed. {ex.Message}", true); }
+    }
+
+    internal void ShowNotice(string text, bool error = false)
+    {
+        Notice.Text = text;
+        Notice.SetResourceReference(TextBlock.ForegroundProperty, error ? "WarningBrush" : "MutedBrush");
+        NoticeBar.Visibility = Visibility.Visible;
+    }
+
+    private void DismissNotice(object sender, RoutedEventArgs e) => NoticeBar.Visibility = Visibility.Collapsed;
+    private void WindowReady(object? sender, EventArgs e) => WindowLayout.Prepare(this);
+    private void WindowClosing(object? sender, CancelEventArgs e)
+    {
+        if (_app.Exiting) return;
+        e.Cancel = true;
+        Hide();
+    }
+}
