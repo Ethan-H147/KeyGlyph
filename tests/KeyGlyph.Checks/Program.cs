@@ -20,6 +20,8 @@ internal static class Program
         {
             if (args.Contains("--receiver")) return DesktopChecks.Receive();
             CheckPresets();
+            CheckPackModifiers();
+            CheckBindingOrder();
             CheckStore();
             CheckRouting();
             CheckAlphabetTyping();
@@ -70,6 +72,41 @@ internal static class Program
         var conflict = settings.Upsert(custom with { Shortcut = mathKey.Shortcut, Enabled = true });
         Reject<InvalidDataException>(() => math.Apply(conflict, PackAction.Enable));
         Require(!conflict.Bindings.Single(b => b.Id == mathKey.Id).Enabled, "Rejected pack change is atomic");
+    }
+
+    private static void CheckPackModifiers()
+    {
+        var defaults = Presets.CreateDefaults();
+        var original = defaults.Bindings.First(b => b.Id == "lower.alpha");
+        var library = defaults.Upsert(original with { Output = "α!", Shortcut = original.Shortcut with { Key = Key.F4 } });
+        var custom = original with { Id = "custom", Shortcut = new(ChordModifiers.RightAlt, Key.J) };
+        library = library.Upsert(custom);
+        var swapped = library.SetPackModifier(ShortcutGroup.Greek, ChordModifiers.CapsLock);
+        var map = new BindingMap(swapped);
+        Require(map.Resolve(new(ChordModifiers.CapsLock, Key.F4), false)?.Output == "α!" &&
+            map.Resolve(new(ChordModifiers.CapsLock | ChordModifiers.Shift, Key.A), false)?.Output == "Α", "Greek changes modifier and preserves edited triggers and outputs");
+        Require(map.Resolve(new(ChordModifiers.None, Key.A), true)?.Output == "α", "Alphabet layout stays independent");
+        Require(swapped.Bindings.Contains(custom) && swapped.Bindings.Select(b => b.Id).SequenceEqual(library.Bindings.Select(b => b.Id)), "Custom bindings and order survive a swap");
+        var enabled = Presets.All[2].Apply(swapped, PackAction.Enable);
+        Require(new BindingMap(enabled).Resolve(new(ChordModifiers.Ctrl | ChordModifiers.Alt, Key.A), false)?.Output == "≈", "Math retains its new modifier after enabling");
+        Reject<InvalidDataException>(() => enabled.SetPackModifier(ShortcutGroup.Math, ChordModifiers.RightAlt));
+        var missing = enabled with { Bindings = enabled.Bindings.Where(b => b.Id != original.Id).ToArray() };
+        foreach (var action in new[] { PackAction.Reset, PackAction.Enable })
+            Require(Presets.All[0].Apply(missing, action).Bindings.Single(b => b.Id == original.Id).Shortcut == new Shortcut(ChordModifiers.CapsLock, Key.A), "Restored entries use the chosen modifier");
+    }
+
+    private static void CheckBindingOrder()
+    {
+        var initial = Presets.CreateDefaults();
+        var alpha = initial.Bindings[0] with { Output = "λ", Enabled = false };
+        var first = alpha with { Id = "custom-z" };
+        var second = alpha with { Id = "custom-a" };
+        var settings = initial with { Bindings = [first, initial.Bindings[2], second, alpha] };
+        var moved = settings.MoveBinding(alpha.Id, first.Id, false);
+        Require(moved.Bindings.SequenceEqual(new[] { alpha, first, initial.Bindings[2], second }), "Moving preserves all other rows and their values");
+        Require(ReferenceEquals(moved, moved.MoveBinding(alpha.Id, first.Id, false)), "Adjacent insertion is a no-op");
+        var reset = moved.RestoreBindingOrder();
+        Require(reset.Bindings.SequenceEqual(new[] { alpha, initial.Bindings[2], first, second }), "Restore preserves custom order, edits, and missing presets");
     }
 
     private static void CheckAlphabetTyping()

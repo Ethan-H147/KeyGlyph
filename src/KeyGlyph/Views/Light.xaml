@@ -12,6 +12,6 @@
     <SolidColorBrush x:Key="AccentBrush" Color="#262626"/>
     <SolidColorBrush x:Key="AccentInkBrush" Color="#FFFFFF"/>
     <SolidColorBrush x:Key="AccentSurface" Color="#DADADA"/>
-    <SolidColorBrush x:Key="ActiveBrush" Color="#262626"/>
+    <SolidColorBrush x:Key="ActiveBrush" Color="#16733C"/>
     <SolidColorBrush x:Key="WarningBrush" Color="#444444"/>
 </ResourceDictionary>

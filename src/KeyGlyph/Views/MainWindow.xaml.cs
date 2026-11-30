@@ -30,6 +30,7 @@ public partial class MainWindow : Window
     private ObservableCollection<SymbolBinding> _rows = new();
     private ICollectionView _view = null!;
     private IReadOnlyList<SymbolBinding>? _displayed;
+    private (SymbolBinding Binding, int Index)? _deletedBinding;
     private string _query = "", _shortcutQuery = "";
     private bool _ready;
     internal OpenFileDialog ImportDialog { get; } = new()
@@ -47,6 +48,8 @@ public partial class MainWindow : Window
     {
         _app = app;
         InitializeComponent();
+        CreateModifierChoices(GreekModifiers, ShortcutGroup.Greek);
+        CreateModifierChoices(MathModifiers, ShortcutGroup.Math);
         SizeChanged += (_, _) => BrandName.Visibility = ActualWidth < 750 ? Visibility.Collapsed : Visibility.Visible;
         foreach (var key in new[] { Key.None }.Concat(Enumerable.Range((int)Key.F1, 12).Select(i => (Key)i)))
         {
@@ -90,6 +93,8 @@ public partial class MainWindow : Window
             PackList.ItemsSource = Presets.All.Select(p => new PackRow(p, _rows.Count(b => b.Enabled && p.Contains(b)))).ToArray();
         }
         StatusDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, settings.Paused ? "WarningBrush" : "ActiveBrush");
+        foreach (RadioButton choice in GreekModifiers.Children) choice.IsChecked = (ChordModifiers)choice.Tag == settings.GreekModifier;
+        foreach (RadioButton choice in MathModifiers.Children) choice.IsChecked = (ChordModifiers)choice.Tag == settings.MathModifier;
         foreach (RadioButton choice in ToggleKeys.Children) choice.IsChecked = (Key)choice.Tag == settings.AlphabetToggleKey;
         (settings.Alphabet == TypingAlphabet.Greek ? ChooseGreek : ChooseCyrillic).IsChecked = true;
         AlphabetExample.Text = settings.Alphabet == TypingAlphabet.Greek ? "A types α. Shift + A types Α."
@@ -159,6 +164,31 @@ public partial class MainWindow : Window
         KeyboardPage.Visibility = KeyboardNav.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         if (KeyboardNav.IsChecked == true) KeyboardPage.ShowLibrary(_app.Settings);
         NoticeBar.Visibility = Visibility.Collapsed;
+    }
+
+    private void CreateModifierChoices(WrapPanel panel, ShortcutGroup group)
+    {
+        foreach (var modifier in Presets.ModifierChoices)
+        {
+            string label = Shortcut.FormatModifiers(modifier);
+            var choice = new RadioButton
+            {
+                Content = label, GroupName = panel.Name, Tag = modifier, Style = (Style)FindResource("Tab"),
+                Margin = new Thickness(0, 0, 3, 0)
+            };
+            AutomationProperties.SetName(choice, $"{group} shortcut: {label}");
+            choice.Checked += (_, _) =>
+            {
+                if (!_ready || _app.Settings.ModifierFor(group) == modifier) return;
+                if (!_app.TryChange(s => s.SetPackModifier(group, modifier), out var error))
+                {
+                    Refresh();
+                    ShowNotice(error, true);
+                }
+                else ShowNotice($"Greek letters use {Shortcut.FormatModifiers(_app.Settings.GreekModifier)}. Math and logic use {Shortcut.FormatModifiers(_app.Settings.MathModifier)}.");
+            };
+            panel.Children.Add(choice);
+        }
     }
 
     private void AlphabetSelected(object sender, RoutedEventArgs e)
@@ -262,8 +292,30 @@ public partial class MainWindow : Window
     {
         if (BindingsGrid.SelectedItem is not SymbolBinding row) return;
         if (!ConfirmDialog.Ask(this, "Delete binding?", $"Remove “{row.Name}” ({row.Shortcut}) from your library?", "Delete binding")) return;
+        int index = _rows.IndexOf(row);
         if (!_app.TryChange(s => s with { Bindings = s.Bindings.Where(b => b.Id != row.Id).ToArray() }, out var error)) ShowNotice(error, true);
-        else ShowNotice("Binding deleted.");
+        else ShowNotice($"Deleted “{row.Name}”.", deleted: (row, index));
+    }
+
+    private void UndoDeleteClick(object sender, RoutedEventArgs e)
+    {
+        if (_deletedBinding is not { } deleted) return;
+        if (!_app.TryChange(s =>
+        {
+            var bindings = s.Bindings.ToList();
+            bindings.Insert(Math.Clamp(deleted.Index, 0, bindings.Count), deleted.Binding);
+            return s with { Bindings = bindings };
+        }, out var error))
+        {
+            ShowNotice(error, true, deleted);
+            return;
+        }
+        if (Matches(deleted.Binding))
+        {
+            BindingsGrid.SelectedItem = deleted.Binding;
+            BindingsGrid.ScrollIntoView(deleted.Binding);
+        }
+        ShowNotice($"Restored “{deleted.Binding.Name}”.");
     }
 
     private void ImportClick(object sender, RoutedEventArgs e)
@@ -290,8 +342,10 @@ public partial class MainWindow : Window
         catch (Exception ex) when (App.IsSettingsError(ex)) { ShowNotice($"Export failed. {ex.Message}", true); }
     }
 
-    internal void ShowNotice(string text, bool error = false)
+    internal void ShowNotice(string text, bool error = false, (SymbolBinding Binding, int Index)? deleted = null)
     {
+        _deletedBinding = deleted;
+        UndoDeleteButton.Visibility = deleted.HasValue ? Visibility.Visible : Visibility.Collapsed;
         Notice.Text = text;
         Notice.SetResourceReference(TextBlock.ForegroundProperty, error ? "WarningBrush" : "MutedBrush");
         NoticeBar.Visibility = Visibility.Visible;

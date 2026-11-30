@@ -5,20 +5,25 @@ using System.Windows.Input;
 namespace KeyGlyph.Models;
 
 public enum PackAction { Enable, Disable, Reset }
+public enum ShortcutGroup { Greek, Math }
 
-public sealed class PresetPack(string title, string sample, IReadOnlyList<SymbolBinding> defaults)
+public sealed class PresetPack(string title, string sample, ShortcutGroup group, IReadOnlyList<SymbolBinding> defaults)
 {
+    public ShortcutGroup Group { get; } = group;
     public string Title { get; } = title;
     public string Sample { get; } = sample;
     public IReadOnlyList<SymbolBinding> Defaults { get; } = defaults;
     private readonly HashSet<string> _ids = defaults.Select(b => b.Id).ToHashSet();
     public bool Contains(SymbolBinding binding) => _ids.Contains(binding.Id);
+    internal ChordModifiers Modifiers(LibrarySettings settings) =>
+        settings.ModifierFor(Group) | (Defaults[0].Shortcut.Modifiers & ChordModifiers.Shift);
 
     public LibrarySettings Apply(LibrarySettings settings, PackAction action)
     {
         var existing = settings.Bindings.ToDictionary(b => b.Id);
-        foreach (var original in Defaults)
+        foreach (var factory in Defaults)
         {
+            var original = factory with { Shortcut = factory.Shortcut with { Modifiers = Modifiers(settings) } };
             if (action == PackAction.Reset) existing[original.Id] = original;
             else if (existing.TryGetValue(original.Id, out var current))
                 existing[original.Id] = current with { Enabled = action == PackAction.Enable };
@@ -31,6 +36,8 @@ public sealed class PresetPack(string title, string sample, IReadOnlyList<Symbol
 
 public static class Presets
 {
+    public static readonly IReadOnlyList<ChordModifiers> ModifierChoices =
+        [ChordModifiers.CapsLock, ChordModifiers.RightAlt, ChordModifiers.Ctrl | ChordModifiers.Alt];
     internal static readonly IReadOnlyList<(string Name, Key Key, string Lower, string? Upper)> GreekLetters =
     [
         ("Alpha", Key.A, "α", "Α"), ("Beta", Key.B, "β", "Β"), ("Gamma", Key.G, "γ", "Γ"),
@@ -59,12 +66,17 @@ public static class Presets
     public static readonly IReadOnlyList<PresetPack> All =
     [
         GreekPack(false), GreekPack(true),
-        new("Common Math & Logic", "±  ∑  ∞", Math.Select(e => new SymbolBinding
+        new("Common Math & Logic", "±  ∑  ∞", ShortcutGroup.Math, Math.Select(e => new SymbolBinding
         {
             Id = $"math.{e.Id}", Name = e.Name, Category = "Math & logic", Output = e.Output,
             Shortcut = new(ChordModifiers.CapsLock, e.Key), Enabled = false
         }).ToArray())
     ];
+
+    private static readonly Dictionary<string, int> DefaultPositions = All.SelectMany(pack => pack.Defaults)
+        .Select((binding, index) => (binding.Id, index)).ToDictionary(entry => entry.Id, entry => entry.index);
+
+    internal static int DefaultPosition(string id) => DefaultPositions.GetValueOrDefault(id, int.MaxValue);
 
     public static LibrarySettings CreateDefaults() => new LibrarySettings
     {
@@ -81,6 +93,6 @@ public static class Presets
             Id = $"{id}.{e.Name.ToLowerInvariant().Replace(' ', '-')}", Name = e.Name, Category = category,
             Output = upper ? e.Upper! : e.Lower, Shortcut = new(mods, e.Key)
         }).ToList();
-        return new(upper ? "Greek Uppercase" : "Greek Lowercase", upper ? "Α  Β  Γ" : "α  β  γ", entries);
+        return new(upper ? "Greek Uppercase" : "Greek Lowercase", upper ? "Α  Β  Γ" : "α  β  γ", ShortcutGroup.Greek, entries);
     }
 }

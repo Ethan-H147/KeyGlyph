@@ -22,7 +22,96 @@ namespace KeyGlyph.Checks;
 
 internal static class LayoutChecks
 {
-    internal static void Library(Window window, App app, TrayHost tray)
+    [DllImport("user32.dll")] private static extern void mouse_event(uint flags, int dx, int dy, uint data, nuint extra);
+    [DllImport("user32.dll")] private static extern nint WindowFromPoint(System.Drawing.Point point);
+    [DllImport("user32.dll")] private static extern nint GetAncestor(nint window, uint flags);
+
+    internal static async Task DragRows(Window window, App app, SettingsStore store)
+    {
+        var grid = Control<DataGrid>(window, "BindingsGrid");
+        var hwnd = new WindowInteropHelper(window).Handle;
+        if (KeyGlyph.Input.NativeMethods.GetForegroundWindow() != hwnd)
+        {
+            var original = Forms.Cursor.Position;
+            window.Topmost = true;
+            try
+            {
+                Settle(window);
+                var title = Control<TextBlock>(window, "BindingCount").PointToScreen(new Point(3, 3));
+                var point = new System.Drawing.Point((int)title.X, (int)title.Y);
+                Require(GetAncestor(WindowFromPoint(point), 2) == hwnd, "Only the test window may receive the activation click");
+                Forms.Cursor.Position = point;
+                mouse_event(2, 0, 0, 0, 0);
+                mouse_event(4, 0, 0, 0, 0);
+                await Task.Delay(100);
+            }
+            finally { window.Topmost = false; Forms.Cursor.Position = original; }
+        }
+        await DesktopChecks.Focus(hwnd);
+        async Task Drag(int from, int target, bool after, bool scrollToEdge = false)
+        {
+            grid.SelectedIndex = from;
+            Settle(window);
+            System.Drawing.Point At(int index, double fraction)
+            {
+                var row = (DataGridRow)grid.ItemContainerGenerator.ContainerFromIndex(index);
+                var point = row.PointToScreen(new Point(30, row.ActualHeight * fraction));
+                return new((int)point.X, (int)point.Y);
+            }
+            var start = At(from, .5);
+            var end = At(target, after ? .8 : .2);
+            if (scrollToEdge)
+            {
+                var bottom = grid.PointToScreen(new Point(30, grid.ActualHeight - 8));
+                end = new((int)bottom.X, (int)bottom.Y);
+            }
+            await Task.Run(async () =>
+            {
+                var original = Forms.Cursor.Position;
+                void Move(System.Drawing.Point to)
+                {
+                    Require(KeyGlyph.Input.NativeMethods.GetForegroundWindow() == hwnd && GetAncestor(WindowFromPoint(to), 2) == hwnd,
+                        "Drag check stopped because the test grid is not in front");
+                    Forms.Cursor.Position = to;
+                }
+                Move(start);
+                mouse_event(2, 0, 0, 0, 0);
+                try
+                {
+                    await Task.Delay(100);
+                    Move(new(start.X + 16, start.Y));
+                    await Task.Delay(120);
+                    Move(end);
+                    await Task.Delay(scrollToEdge ? 1100 : 120);
+                }
+                finally { mouse_event(4, 0, 0, 0, 0); }
+                await Task.Delay(150);
+                Forms.Cursor.Position = original;
+            });
+        }
+        await Drag(0, 2, true);
+        await DesktopChecks.Until(() => app.Settings.Bindings[2].Id == "lower.alpha", "Drag Alpha below Gamma");
+        await Drag(2, 1, false);
+        await DesktopChecks.Until(() => app.Settings.Bindings[1].Id == "lower.alpha", "Drag Alpha above Gamma",
+            () => string.Join(", ", app.Settings.Bindings.Take(5).Select(b => b.Id)));
+        Require(SettingsStore.Read(store.FilePath).Bindings[1].Id == "lower.alpha", "Dragged order persists");
+        int visibleRows = grid.Items.Cast<object>().Count(item =>
+            grid.ItemContainerGenerator.ContainerFromItem(item) is DataGridRow row &&
+            row.TranslatePoint(new Point(), grid).Y < grid.ActualHeight);
+        await Drag(1, 2, true, scrollToEdge: true);
+        await DesktopChecks.Until(() => app.Settings.Bindings.Take(visibleRows + 1).All(b => b.Id != "lower.alpha"), "Drag past the initial viewport");
+        var search = Control<TextBox>(window, "SearchBox");
+        search.Text = "Alpha";
+        Settle(window);
+        await Drag(1, 0, false);
+        await DesktopChecks.Until(() => ((SymbolBinding)grid.Items[0]).Id == "upper.alpha", "Reorder filtered rows");
+        search.Clear();
+        Click(Control<Button>(window, "RestoreOrder"));
+        Require(SettingsStore.Read(store.FilePath).Bindings.Select(b => b.Id).SequenceEqual(Presets.CreateDefaults().Bindings.Select(b => b.Id)), "One click restores the saved preset order");
+        Console.WriteLine("Verified native upward and downward row dragging, persistence, and one-click restore.");
+    }
+
+    internal static void Library(Window window, App app, TrayHost tray, SettingsStore store)
     {
         bool originalTheme = app.Theme.Light;
         foreach (bool light in new[] { true, false })
@@ -77,6 +166,17 @@ internal static class LayoutChecks
             Require((choice == "Off" ? System.Windows.Input.Key.None : System.Windows.Input.Key.F8) == app.Settings.AlphabetToggleKey, "Greek toggle selection saved");
         }
         var packList = Control<ItemsControl>(window, "PackList");
+        var greekChoices = Control<WrapPanel>(window, "GreekModifiers").Children.OfType<RadioButton>().ToArray();
+        var mathChoices = Control<WrapPanel>(window, "MathModifiers").Children.OfType<RadioButton>().ToArray();
+        foreach (var modifier in new[] { ChordModifiers.CapsLock, ChordModifiers.RightAlt, ChordModifiers.CapsLock, ChordModifiers.Ctrl | ChordModifiers.Alt })
+        {
+            var button = greekChoices.Single(b => Equals(b.Tag, modifier));
+            ((ISelectionItemProvider)new RadioButtonAutomationPeer(button).GetPattern(PatternInterface.SelectionItem)).Select();
+            var saved = SettingsStore.Read(store.FilePath);
+            Require(saved.GreekModifier == modifier && saved.Bindings.Single(b => b.Id == "lower.alpha").Shortcut.Modifiers == modifier, "Pack selector saves Greek shortcuts");
+            Require(mathChoices.Single(b => b.IsChecked == true).Tag.Equals(saved.MathModifier), "Math selector reflects swaps");
+        }
+        window.UpdateLayout();
         Click(Children<Button>(packList).Single(b => Equals(b.Content, "Enable all")));
         Require(app.Settings.Bindings.All(b => b.Enabled), "Enable math pack from settings");
         window.UpdateLayout();
@@ -108,6 +208,24 @@ internal static class LayoutChecks
         Click(Control<Button>(window, "DeleteButton"));
         cancel.GetAwaiter().GetResult();
         Require(app.Settings.Bindings.Count == 64, "Cancelling deletion preserves the row");
+        var undo = Control<Button>(window, "UndoDeleteButton");
+        Require(!undo.IsVisible, "Cancelling deletion does not offer Undo");
+        var original = app.Settings.Bindings.Single(b => b.Id == "upper.alpha");
+        var edited = original with { Output = "Α😀", Enabled = false, Category = "My letters" };
+        Require(app.TryChange(s => s.Upsert(edited).MoveBinding(edited.Id, "lower.beta", true), out var editError), editError);
+        var beforeDelete = app.Settings.Bindings.ToArray();
+        var search = Control<TextBox>(window, "SearchBox");
+        search.Text = "Alpha";
+        grid.SelectedItem = edited;
+        var accept = AnswerConfirmation(window, true, null);
+        Click(Control<Button>(window, "DeleteButton"));
+        accept.GetAwaiter().GetResult();
+        Require(undo.IsVisible && !SettingsStore.Read(store.FilePath).Bindings.Any(b => b.Id == edited.Id), "Confirmed deletion saves and offers Undo");
+        Click(undo);
+        Require(SettingsStore.Read(store.FilePath).Bindings.SequenceEqual(beforeDelete), "Undo restores every saved binding and the original unfiltered order");
+        Require(Equals(grid.SelectedItem, edited) && search.Text == "Alpha" && !undo.IsVisible, "Undo selects the restored result and preserves the search");
+        search.Clear();
+        Require(app.TryChange(s => s.Upsert(original).RestoreBindingOrder(), out editError), editError);
         grid.UnselectAll();
         var pause = tray.Menu.Items.OfType<Forms.ToolStripMenuItem>().Single(item => item.ShortcutKeyDisplayString == "Ctrl+Alt+F12");
         pause.PerformClick();

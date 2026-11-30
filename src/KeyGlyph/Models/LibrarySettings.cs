@@ -38,6 +38,8 @@ public sealed record LibrarySettings
     public bool Paused { get; init; }
     public System.Windows.Input.Key AlphabetToggleKey { get; init; } = System.Windows.Input.Key.F8;
     public TypingAlphabet Alphabet { get; init; } = TypingAlphabet.Greek;
+    public ChordModifiers GreekModifier { get; init; } = ChordModifiers.Ctrl | ChordModifiers.Alt;
+    public ChordModifiers MathModifier { get; init; } = ChordModifiers.CapsLock;
     public bool RunAtStartup { get; init; }
     public required IReadOnlyList<SymbolBinding> Bindings { get; init; }
     public IReadOnlyList<AlphabetKeyOverride> AlphabetOverrides { get; init; } = [];
@@ -49,6 +51,8 @@ public sealed record LibrarySettings
         if (AlphabetToggleKey != System.Windows.Input.Key.None && AlphabetToggleKey is < System.Windows.Input.Key.F1 or > System.Windows.Input.Key.F12)
             throw new InvalidDataException("Choose Off or F1 through F12 for the alphabet toggle.");
         if (!Enum.IsDefined(Alphabet)) throw new InvalidDataException("Choose Greek or Cyrillic for alphabet mode.");
+        if (!Presets.ModifierChoices.Contains(GreekModifier) || !Presets.ModifierChoices.Contains(MathModifier) || GreekModifier == MathModifier)
+            throw new InvalidDataException("Choose distinct pack modifiers from Caps Lock, Right Alt, and Ctrl + Alt.");
         if (AlphabetOverrides is null || AlphabetOverrides.Count > 1024)
             throw new InvalidDataException("A library can contain up to 1,024 alphabet key assignments.");
         var positions = new HashSet<(TypingAlphabet, System.Windows.Input.Key, bool)>();
@@ -106,6 +110,46 @@ public sealed record LibrarySettings
     {
         AlphabetOverrides = AlphabetOverrides.Where(e => e.Alphabet != alphabet).ToArray()
     };
+
+    public ChordModifiers ModifierFor(ShortcutGroup group) => group == ShortcutGroup.Greek ? GreekModifier : MathModifier;
+
+    public LibrarySettings SetPackModifier(ShortcutGroup group, ChordModifiers modifier)
+    {
+        var previous = ModifierFor(group);
+        if (modifier == previous) return this;
+        var next = this with
+        {
+            GreekModifier = group == ShortcutGroup.Greek ? modifier : GreekModifier == modifier ? previous : GreekModifier,
+            MathModifier = group == ShortcutGroup.Math ? modifier : MathModifier == modifier ? previous : MathModifier
+        };
+        var changedPacks = Presets.All.Where(p => p.Modifiers(this) != p.Modifiers(next)).ToArray();
+        var bindings = Bindings.Select(b =>
+        {
+            var pack = changedPacks.FirstOrDefault(p => p.Contains(b));
+            return pack is null ? b : b with { Shortcut = b.Shortcut with { Modifiers = pack.Modifiers(next) } };
+        }).ToArray();
+        return (next with { Bindings = bindings }).Checked();
+    }
+
+    public LibrarySettings MoveBinding(string id, string targetId, bool after)
+    {
+        var rows = Bindings.ToList();
+        int from = rows.FindIndex(b => b.Id == id);
+        int target = rows.FindIndex(b => b.Id == targetId);
+        if (from < 0 || target < 0 || from == target) return this;
+        int to = target + (after ? 1 : 0) - (from < target ? 1 : 0);
+        if (to == from) return this;
+        var moving = rows[from];
+        rows.RemoveAt(from);
+        rows.Insert(to, moving);
+        return this with { Bindings = rows };
+    }
+
+    public LibrarySettings RestoreBindingOrder()
+    {
+        var ordered = Bindings.OrderBy(b => Presets.DefaultPosition(b.Id)).ToArray();
+        return Bindings.SequenceEqual(ordered) ? this : this with { Bindings = ordered };
+    }
 
     public LibrarySettings Upsert(SymbolBinding binding)
     {

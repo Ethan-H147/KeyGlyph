@@ -8,9 +8,7 @@
             <Grid>
                 <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Width="30" Height="30" CornerRadius="7" Background="{DynamicResource AccentBrush}">
-                        <TextBlock Text="α" FontFamily="Segoe UI" FontWeight="Bold" FontSize="22" Foreground="{DynamicResource AccentInkBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-2,0,0"/>
-                    </Border>
+                    <Image Width="30" Height="30" Source="{StaticResource AlphaKeycap}" AutomationProperties.Name="KeyGlyph"/>
                     <TextBlock x:Name="BrandName" Text="KeyGlyph" FontWeight="SemiBold" FontSize="19" VerticalAlignment="Center" Margin="9,0,0,0"/>
                     <Border Width="1" Height="21" Background="{DynamicResource LineBrush}" Margin="10,0"/>
                 </StackPanel>
@@ -39,9 +37,13 @@
                         <TextBlock Text="Bindings" Style="{StaticResource PageTitle}"/>
                         <TextBlock x:Name="BindingCount" Style="{StaticResource Caption}" Margin="1,2,0,0" AutomationProperties.LiveSetting="Polite"/>
                     </StackPanel>
-                    <Button x:Name="AddButton" Grid.Column="1" Style="{StaticResource Primary}" VerticalAlignment="Center" Click="AddClick" AutomationProperties.Name="Add binding">
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="RestoreOrder" Content="Restore default order" Style="{StaticResource Quiet}" Click="RestoreOrderClick" Margin="0,0,8,0"
+                            ToolTip="Restore preset order and place custom bindings at the end"/>
+                    <Button x:Name="AddButton" Style="{StaticResource Primary}" VerticalAlignment="Center" Click="AddClick" AutomationProperties.Name="Add binding">
                         <StackPanel Orientation="Horizontal"><TextBlock Text="&#xE710;" Style="{StaticResource IconText}" FontSize="13"/><TextBlock Text="Add binding" Margin="8,0,0,0"/></StackPanel>
                     </Button>
+                    </StackPanel>
                 </Grid>
                 <Grid Grid.Row="1" Margin="0,0,0,12">
                     <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -78,10 +80,15 @@
                                   CanUserAddRows="False" CanUserDeleteRows="False" CanUserReorderColumns="False" CanUserResizeColumns="False" CanUserResizeRows="False" CanUserSortColumns="False"
                                   MinRowHeight="48" BorderThickness="0" Background="{DynamicResource SurfaceBrush}" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{DynamicResource SoftLineBrush}"
                                   SelectionMode="Single" SelectionUnit="FullRow" RowHeaderWidth="0" SelectionChanged="SelectionChanged" MouseDoubleClick="RowDoubleClick" PreviewKeyDown="GridKeyDown"
+                                  AllowDrop="True" PreviewMouseLeftButtonDown="BeginRowGesture" PreviewMouseMove="DragRow"
+                                  PreviewDragOver="HoverRow" PreviewDragLeave="LeaveRows" PreviewDrop="DropRow"
                                   AutomationProperties.Name="Symbol bindings" ScrollViewer.HorizontalScrollBarVisibility="Auto">
                             <DataGrid.Columns>
                                 <DataGridTemplateColumn Header="Symbol" Width="76"><DataGridTemplateColumn.CellTemplate><DataTemplate>
-                                    <TextBlock Text="{Binding OutputPreview}" ToolTip="{Binding Output}" Style="{StaticResource CellText}" FontSize="26" FontFamily="{StaticResource SymbolFont}" Foreground="{DynamicResource AccentBrush}"/>
+                                    <DockPanel>
+                                        <TextBlock Text="⠿" FontSize="14" Foreground="{DynamicResource MutedBrush}" Cursor="SizeNS" VerticalAlignment="Center" Margin="0,0,4,0" ToolTip="Drag to reorder this binding"/>
+                                        <TextBlock Text="{Binding OutputPreview}" ToolTip="{Binding Output}" Style="{StaticResource CellText}" FontSize="26" FontFamily="{StaticResource SymbolFont}" Foreground="{DynamicResource AccentBrush}"/>
+                                    </DockPanel>
                                 </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
                                 <DataGridTemplateColumn Header="Name" Width="1.05*" MinWidth="74"><DataGridTemplateColumn.CellTemplate><DataTemplate>
                                     <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" Style="{StaticResource CellText}" FontWeight="SemiBold"/>
@@ -105,6 +112,7 @@
                                 </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
                             </DataGrid.Columns>
                         </DataGrid>
+                        <Border x:Name="DropLine" Height="2" VerticalAlignment="Top" Background="{DynamicResource AccentBrush}" IsHitTestVisible="False" Visibility="Collapsed"/>
                         <StackPanel x:Name="EmptyPanel" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="8,32,8,4">
                             <TextBlock x:Name="EmptyState" Text="No matching bindings" TextAlignment="Center" FontSize="16" FontWeight="SemiBold"/>
                             <Button x:Name="EmptyAction" Content="Clear search" HorizontalAlignment="Center" Margin="0,10,0,0" Click="EmptyClick"/>
@@ -127,10 +135,25 @@
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
                 <StackPanel Margin="0,0,0,18">
                     <TextBlock Text="Preset packs" Style="{StaticResource PageTitle}"/>
-                    <TextBlock Text="Enable a collection or restore its factory bindings." Style="{StaticResource Caption}" Margin="1,2,0,0"/>
+                    <TextBlock Text="Choose shortcut keys and manage your symbol packs." Style="{StaticResource Caption}" Margin="1,2,0,0"/>
                 </StackPanel>
                 <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel>
+                    <Border BorderBrush="{DynamicResource SoftLineBrush}" BorderThickness="1" Background="{DynamicResource SurfaceBrush}" CornerRadius="7" Padding="14" Margin="0,0,1,10">
+                        <StackPanel>
+                            <TextBlock Text="Pack shortcuts" FontSize="17" FontWeight="SemiBold"/>
+                            <TextBlock Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,3,0,8"
+                                       Text="Hold the chosen modifier with a symbol’s key. Add Shift for uppercase Greek. Choosing the other pack’s modifier swaps the two."/>
+                            <Grid>
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                <TextBlock Text="Greek letters" VerticalAlignment="Center" Margin="0,0,14,0"/>
+                                <WrapPanel Grid.Column="1" x:Name="GreekModifiers" AutomationProperties.Name="Greek letters shortcut"/>
+                                <TextBlock Grid.Row="1" Text="Math &amp; logic" VerticalAlignment="Center" Margin="0,4,14,0"/>
+                                <WrapPanel Grid.Row="1" Grid.Column="1" x:Name="MathModifiers" Margin="0,4,0,0" AutomationProperties.Name="Math and logic shortcut"/>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
                     <Border BorderBrush="{DynamicResource SoftLineBrush}" BorderThickness="1" Background="{DynamicResource SurfaceBrush}" CornerRadius="7" Padding="14" Margin="0,0,1,10">
                         <StackPanel>
                             <TextBlock Text="Alphabet mode" FontSize="17" FontWeight="SemiBold"/>
@@ -167,9 +190,11 @@
             </Grid>
         </Grid>
         <Border x:Name="NoticeBar" Grid.Row="2" Visibility="Collapsed" Background="{DynamicResource BarBrush}" BorderBrush="{DynamicResource SoftLineBrush}" BorderThickness="0,1,0,0" Padding="22,5,12,5">
-            <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <Grid><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                 <TextBlock x:Name="Notice" TextWrapping="Wrap" VerticalAlignment="Center" FontSize="13" AutomationProperties.LiveSetting="Polite"/>
-                <Button Grid.Column="1" Style="{StaticResource Quiet}" MinWidth="28" MinHeight="28" Padding="3" Click="DismissNotice" Content="&#xE711;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" AutomationProperties.Name="Dismiss message"/>
+                <Button x:Name="UndoDeleteButton" Grid.Column="1" Content="Undo" Click="UndoDeleteClick" Visibility="Collapsed"
+                        Margin="8,0,4,0" Padding="10,3" AutomationProperties.Name="Undo delete binding"/>
+                <Button Grid.Column="2" Style="{StaticResource Quiet}" MinWidth="28" MinHeight="28" Padding="3" Click="DismissNotice" Content="&#xE711;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11" AutomationProperties.Name="Dismiss message"/>
             </Grid>
         </Border>
     </Grid>

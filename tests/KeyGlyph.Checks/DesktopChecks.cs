@@ -75,7 +75,11 @@ internal static class DesktopChecks
                 var window = (KeyGlyph.Views.MainWindow)MainWindow;
                 await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
                 Snapshot(window, "bindings");
-                if (auditUi) LayoutChecks.Library(window, this, tray);
+                if (auditUi)
+                {
+                    await LayoutChecks.DragRows(window, this, store);
+                    LayoutChecks.Library(window, this, tray, store);
+                }
                 else LayoutChecks.SearchField(window);
                 var grid = Find<DataGrid>(window, "BindingsGrid");
                 Require(grid.Items.Count == 64, "Settings table");
