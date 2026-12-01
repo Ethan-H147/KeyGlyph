@@ -50,7 +50,13 @@ public partial class MainWindow : Window
         InitializeComponent();
         CreateModifierChoices(GreekModifiers, ShortcutGroup.Greek);
         CreateModifierChoices(MathModifiers, ShortcutGroup.Math);
-        SizeChanged += (_, _) => BrandName.Visibility = ActualWidth < 750 ? Visibility.Collapsed : Visibility.Visible;
+        SizeChanged += (_, _) =>
+        {
+            BrandName.Visibility = ActualWidth < 890 ? Visibility.Collapsed : Visibility.Visible;
+            StatusText.Visibility = StatusDivider.Visibility = ActualWidth < 790 ? Visibility.Collapsed : Visibility.Visible;
+            var padding = new Thickness(ActualWidth < 720 ? 6 : 13, 6, ActualWidth < 720 ? 6 : 13, 6);
+            foreach (var tab in new[] { BindingsNav, ReplacementsNav, KeyboardNav, PacksNav }) tab.Padding = padding;
+        };
         foreach (var key in new[] { Key.None }.Concat(Enumerable.Range((int)Key.F1, 12).Select(i => (Key)i)))
         {
             var label = key == Key.None ? "Off" : key.ToString();
@@ -72,6 +78,7 @@ public partial class MainWindow : Window
     private void Refresh()
     {
         var settings = _app.Settings;
+        if (ReplacementsNav.IsChecked == true) ReplacementLibrary.ShowLibrary(settings);
         if (KeyboardNav.IsChecked == true) KeyboardPage.ShowLibrary(settings);
         if (!ReferenceEquals(_displayed, settings.Bindings))
         {
@@ -93,8 +100,8 @@ public partial class MainWindow : Window
             PackList.ItemsSource = Presets.All.Select(p => new PackRow(p, _rows.Count(b => b.Enabled && p.Contains(b)))).ToArray();
         }
         StatusDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, settings.Paused ? "WarningBrush" : "ActiveBrush");
-        foreach (RadioButton choice in GreekModifiers.Children) choice.IsChecked = (ChordModifiers)choice.Tag == settings.GreekModifier;
-        foreach (RadioButton choice in MathModifiers.Children) choice.IsChecked = (ChordModifiers)choice.Tag == settings.MathModifier;
+        RefreshModifiers(GreekModifiers, settings.GreekModifier);
+        RefreshModifiers(MathModifiers, settings.MathModifier);
         foreach (RadioButton choice in ToggleKeys.Children) choice.IsChecked = (Key)choice.Tag == settings.AlphabetToggleKey;
         (settings.Alphabet == TypingAlphabet.Greek ? ChooseGreek : ChooseCyrillic).IsChecked = true;
         AlphabetExample.Text = settings.Alphabet == TypingAlphabet.Greek ? "A types α. Shift + A types Α."
@@ -160,6 +167,8 @@ public partial class MainWindow : Window
         if (!_ready) return;
         bool library = BindingsNav.IsChecked == true;
         BindingsPage.Visibility = library ? Visibility.Visible : Visibility.Collapsed;
+        ReplacementLibrary.Visibility = ReplacementsNav.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        if (ReplacementsNav.IsChecked == true) ReplacementLibrary.ShowLibrary(_app.Settings);
         PacksPage.Visibility = PacksNav.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         KeyboardPage.Visibility = KeyboardNav.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         if (KeyboardNav.IsChecked == true) KeyboardPage.ShowLibrary(_app.Settings);
@@ -189,6 +198,17 @@ public partial class MainWindow : Window
             };
             panel.Children.Add(choice);
         }
+        var custom = new Button { Content = "Custom…", Style = (Style)FindResource("Quiet") };
+        AutomationProperties.SetName(custom, $"Customize {group} shortcut");
+        custom.Click += (_, _) => new PackModifierEditor(this, _app, group).ShowDialog();
+        panel.Children.Add(custom);
+    }
+
+    private static void RefreshModifiers(WrapPanel panel, ChordModifiers selected)
+    {
+        foreach (var choice in panel.Children.OfType<RadioButton>()) choice.IsChecked = (ChordModifiers)choice.Tag == selected;
+        var custom = panel.Children.OfType<Button>().Single();
+        custom.Content = Presets.ModifierChoices.Contains(selected) ? "Custom…" : Shortcut.FormatModifiers(selected) + "…";
     }
 
     private void AlphabetSelected(object sender, RoutedEventArgs e)
@@ -212,6 +232,10 @@ public partial class MainWindow : Window
     }
 
     private void PauseClick(object sender, RoutedEventArgs e) => _app.TogglePause();
+    private void PreferencesClick(object sender, RoutedEventArgs e)
+    {
+        if (new PreferencesWindow(this, _app).ShowDialog() == true) ShowNotice("Preferences saved.");
+    }
 
     private void EnabledChanged(object sender, RoutedEventArgs e)
     {
@@ -265,6 +289,12 @@ public partial class MainWindow : Window
 
     private void WindowKeyDown(object sender, KeyEventArgs e)
     {
+        if (ReplacementsNav.IsChecked == true && e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            ReplacementLibrary.FocusSearch();
+            e.Handled = true;
+            return;
+        }
         if (BindingsNav.IsChecked != true) return;
         if (e.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control)
         {
@@ -327,7 +357,7 @@ public partial class MainWindow : Window
             var imported = SettingsStore.Read(dialog.FileName);
             string startup = imported.RunAtStartup ? "on" : "off";
             string pause = imported.Paused ? "paused" : "active";
-            if (!ConfirmDialog.Ask(this, "Replace your library?", $"Import {imported.Bindings.Count} bindings. Shortcuts will be {pause} and Run at Startup will be {startup}. Selected alphabet: {imported.Alphabet}. Alphabet toggle: {(imported.AlphabetToggleKey == Key.None ? "Off" : imported.AlphabetToggleKey.ToString())}.", "Replace library")) return;
+            if (!ConfirmDialog.Ask(this, "Replace your library?", $"Replace your current library with {imported.Bindings.Count} bindings and {imported.Replacements.Count} text replacements? Shortcuts will be {pause} and Run at Startup will be {startup}. Selected alphabet: {imported.Alphabet}. Alphabet toggle: {(imported.AlphabetToggleKey == Key.None ? "Off" : imported.AlphabetToggleKey.ToString())}.", "Replace library")) return;
             if (!_app.TryChange(_ => imported, out var error, applyPause: true)) ShowNotice(error, true);
             else ShowNotice($"Imported {imported.Bindings.Count} bindings.");
         }

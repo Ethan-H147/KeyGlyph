@@ -1,29 +1,20 @@
 # KeyGlyph
 
-KeyGlyph is a Windows 11 tray app for typing Greek, Russian Cyrillic, and custom Unicode symbols in the focused app. It uses native Windows input and leaves the clipboard untouched.
+KeyGlyph is a Windows 11 tray app that expands text abbreviations and types Unicode symbols without using the clipboard.
 
-## Run from source
+## Quick start
 
-On Windows 11 with the .NET 8 SDK, run this command from the project folder.
+From the project folder, run with the .NET 8 SDK:
 
 ```powershell
 dotnet run --project src/KeyGlyph -c Release
 ```
 
-Closing Settings sends KeyGlyph to the tray. Double-click its tray icon to reopen Settings.
+- **Text replacements.** Open **Replacements → Set up my email**, enter your address, and save. Type `personalemail1` to insert it. Each abbreviation can expand instantly or after Space.
+- **Alphabet typing.** Press **F8** to enter Greek mode (`A` → α, `Shift+A` → Α). Press F8 again to exit. Choose Russian Cyrillic under **Preset packs**, or edit individual keys under **Keyboard layout**.
+- **Symbol shortcuts.** In **Preset packs → Pack shortcuts**, choose the modifier for Greek or math. Pick **Custom…** to combine keys. Add or reorder individual shortcuts under **Bindings**.
+- **Preferences.** Set startup behavior or exclude apps from text replacements. Pause or resume KeyGlyph with `Ctrl+Alt+F12` or the tray menu.
 
-## Type and customize
+Closing Settings leaves KeyGlyph running. Double-click the tray icon to reopen it. Use **Bindings → Export JSON** to back up your library, including replacement text.
 
-- **Press F8** to enter alphabet mode and press it again for ordinary typing. In the default Greek layout, `A` types α and `Shift+A` types Α. Choose Russian Cyrillic or a different toggle key under **Preset packs → Alphabet mode**.
-- **Edit the F8 layout** under **Keyboard layout**. Choose the alphabet or its **+ Shift** layer, select a key, and click **Edit key**. Restore one key in the editor or use **Restore default layout** for both layers of that alphabet.
-- **Choose pack shortcuts** under **Preset packs → Pack shortcuts**. Assign Caps Lock, Right Alt, or Ctrl + Alt to Greek letters or math symbols. Choosing an occupied modifier swaps the packs. Hold the Greek modifier with `A` for α, or add Shift for Α. Tapping Caps Lock alone still toggles capitalization.
-- **Reorder bindings** by dragging a row and dropping it at the insertion line. **Restore default order** puts existing presets back in factory order, followed by your custom bindings in their current relative order.
-- **Pause or resume** all shortcuts with `Ctrl+Alt+F12` or the tray menu.
-
-Settings are saved in `%AppData%\KeyGlyph\bindings.json`. Use **Import JSON** and **Export JSON** to move your library between PCs.
-
-## Run checks
-
-```powershell
-dotnet run --project tests/KeyGlyph.Checks -c Release
-```
+Run checks with `dotnet run --project tests/KeyGlyph.Checks -c Release`.

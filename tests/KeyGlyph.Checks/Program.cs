@@ -21,6 +21,7 @@ internal static class Program
             if (args.Contains("--receiver")) return DesktopChecks.Receive();
             CheckPresets();
             CheckPackModifiers();
+            CheckReplacements();
             CheckBindingOrder();
             CheckStore();
             CheckRouting();
@@ -82,6 +83,9 @@ internal static class Program
         var custom = original with { Id = "custom", Shortcut = new(ChordModifiers.RightAlt, Key.J) };
         library = library.Upsert(custom);
         var swapped = library.SetPackModifier(ShortcutGroup.Greek, ChordModifiers.CapsLock);
+        var customPackKeys = ChordModifiers.CapsLock | ChordModifiers.RightAlt;
+        var customPack = swapped.SetPackModifier(ShortcutGroup.Greek, customPackKeys);
+        Require(new BindingMap(customPack).Resolve(new(customPackKeys | ChordModifiers.Shift, Key.A), false)?.Output == "Α", "Custom pack keys preserve uppercase routing");
         var map = new BindingMap(swapped);
         Require(map.Resolve(new(ChordModifiers.CapsLock, Key.F4), false)?.Output == "α!" &&
             map.Resolve(new(ChordModifiers.CapsLock | ChordModifiers.Shift, Key.A), false)?.Output == "Α", "Greek changes modifier and preserves edited triggers and outputs");
@@ -93,6 +97,25 @@ internal static class Program
         var missing = enabled with { Bindings = enabled.Bindings.Where(b => b.Id != original.Id).ToArray() };
         foreach (var action in new[] { PackAction.Reset, PackAction.Enable })
             Require(Presets.All[0].Apply(missing, action).Bindings.Single(b => b.Id == original.Id).Shortcut == new Shortcut(ChordModifiers.CapsLock, Key.A), "Restored entries use the chosen modifier");
+    }
+
+    private static void CheckReplacements()
+    {
+        var email = new TextReplacement("personalemail1", "me@example.test");
+        var shortForm = new TextReplacement("sig", "Best,", true);
+        var library = (Presets.CreateDefaults() with { Replacements = [email, shortForm] }).Checked();
+        var matcher = new ReplacementMatcher(library);
+        TextReplacement? Type(string word) => word.Select(matcher.Advance).Last();
+        Require(Type("PERSONALEMAIL1") == email, "Instant expansion ignores case");
+        Require(Type(" xpersonalemail1") == null, "Abbreviations do not match inside a continuously typed word");
+        Require(Type(" sig") == null && Type(" ") == shortForm, "Space expansion waits for the delimiter");
+        Type("personal");
+        matcher.Reset();
+        Require(Type("email1") == null, "Reset discards partial matches");
+        Require(!new ReplacementMatcher(library with { ReplacementsEnabled = false }).Active, "Independent expansion toggle");
+        Reject<InvalidDataException>(() => (library with { Replacements = [email, email with { Trigger = email.Trigger.ToUpperInvariant() }] }).Checked());
+        Reject<InvalidDataException>(() => (library with { Replacements = [email, email with { Trigger = "personal" }] }).Checked());
+        Reject<InvalidDataException>(() => (library with { ReplacementExcludedApps = ["not/an/app"] }).Checked());
     }
 
     private static void CheckBindingOrder()

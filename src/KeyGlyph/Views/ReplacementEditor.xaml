@@ -1,0 +1,31 @@
+<Window x:Class="KeyGlyph.Views.ReplacementEditor" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Add replacement" Width="480" Height="485" MinWidth="350" MinHeight="320" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Style="{StaticResource {x:Type Window}}" SourceInitialized="WindowReady" Closed="WindowClosed">
+    <DockPanel>
+        <Border DockPanel.Dock="Bottom" Background="{DynamicResource BarBrush}" BorderBrush="{DynamicResource SoftLineBrush}" BorderThickness="0,1,0,0" Padding="16,10">
+            <DockPanel>
+                <Button x:Name="DeleteRule" Content="Delete" Style="{StaticResource Quiet}" Click="DeleteClick" DockPanel.Dock="Left"/>
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="Cancel" IsCancel="True"/><Button x:Name="SaveRule" Content="Save replacement" Style="{StaticResource Primary}" Click="SaveClick" IsDefault="True" Margin="8,0,0,0"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel Margin="22,16,22,14">
+                <TextBlock Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}" FontSize="23" FontWeight="SemiBold"/>
+                <Label Content="_Abbreviation" Target="{Binding ElementName=TriggerBox}" Foreground="{DynamicResource InkBrush}" Padding="0" Margin="0,16,0,5"/>
+                <TextBox x:Name="TriggerBox" MaxLength="48" FontFamily="Consolas" AutomationProperties.Name="Abbreviation"/>
+                <TextBlock Text="Use letters, numbers, or underscores. Uppercase and lowercase both match." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                <Label Content="_Replace with" Target="{Binding ElementName=OutputBox}" Foreground="{DynamicResource InkBrush}" Padding="0" Margin="0,14,0,5"/>
+                <TextBox x:Name="OutputBox" Height="76" MaxLength="1024" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Replacement text"/>
+                <TextBlock Text="Expand" Style="{StaticResource FieldLabel}" Margin="0,14,0,5"/>
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton x:Name="Instant" Content="Instantly" Style="{StaticResource Tab}" GroupName="Timing" IsChecked="True"/>
+                    <RadioButton x:Name="Spaced" Content="After Space" Style="{StaticResource Tab}" GroupName="Timing"/>
+                </StackPanel>
+                <CheckBox x:Name="EnabledBox" Content="Enabled" Style="{StaticResource Switch}" Margin="0,10,0,0"/>
+                <TextBlock x:Name="Error" Visibility="Collapsed" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Foreground="{DynamicResource InkBrush}" Margin="0,6,0,0"/>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

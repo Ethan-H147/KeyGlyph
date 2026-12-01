@@ -1,0 +1,15 @@
+<Window x:Class="KeyGlyph.Views.PackModifierEditor" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Width="440" Height="315" MinWidth="320" MinHeight="265" WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Style="{StaticResource {x:Type Window}}">
+    <DockPanel>
+        <Border DockPanel.Dock="Bottom" Padding="16,10" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource SoftLineBrush}" Background="{DynamicResource BarBrush}">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"><Button IsCancel="True" Content="Cancel"/>
+                <Button x:Name="Apply" Content="Apply to pack" Click="ApplyClick" IsDefault="True" Style="{StaticResource Primary}" Margin="8,0,0,0"/></StackPanel>
+        </Border>
+        <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="20,16"><TextBlock Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}" FontSize="22" FontWeight="SemiBold"/>
+            <TextBlock Style="{StaticResource Caption}" Text="Choose the keys you’ll hold together." Margin="0,4,0,12"/>
+            <WrapPanel x:Name="Keys" Margin="0,0,0,8"/>
+            <TextBlock x:Name="Preview" FontSize="16" FontWeight="SemiBold" TextWrapping="Wrap"/>
+            <TextBlock x:Name="Hint" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,6"/>
+        </StackPanel></ScrollViewer>
+    </DockPanel>
+</Window>

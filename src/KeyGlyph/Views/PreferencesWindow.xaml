@@ -1,0 +1,23 @@
+<Window x:Class="KeyGlyph.Views.PreferencesWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Preferences" Width="470" Height="460" MinWidth="350" MinHeight="320" WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Style="{StaticResource {x:Type Window}}">
+    <DockPanel>
+        <Border DockPanel.Dock="Bottom" Background="{DynamicResource BarBrush}" BorderBrush="{DynamicResource SoftLineBrush}" BorderThickness="0,1,0,0" Padding="16,10">
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"><Button Content="Cancel" IsCancel="True"/>
+                <Button x:Name="SavePreferences" Content="Save preferences" Style="{StaticResource Primary}" Click="SaveClick" Margin="8,0,0,0" IsDefault="True"/></StackPanel>
+        </Border>
+        <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="22,16">
+            <TextBlock Text="Preferences" FontSize="23" FontWeight="SemiBold"/>
+            <CheckBox x:Name="Startup" Content="Start KeyGlyph when I sign in" Style="{StaticResource Switch}" Margin="0,16,0,12"/>
+            <Border Height="1" Background="{DynamicResource SoftLineBrush}"/>
+            <TextBlock Text="Text replacements" FontSize="17" FontWeight="SemiBold" Margin="0,16,0,5"/>
+            <CheckBox x:Name="Allow" Content="Expand my abbreviations" Style="{StaticResource Switch}"/>
+            <DockPanel Margin="0,12,0,4">
+                <Button Content="Choose app…" Style="{StaticResource Quiet}" DockPanel.Dock="Right" Click="ChooseApp"/>
+                <Label Content="_Skip replacements in these apps" Target="{Binding ElementName=Exclusions}" VerticalAlignment="Center" Foreground="{DynamicResource InkBrush}" Padding="0"/>
+            </DockPanel>
+            <TextBlock Text="Choose an app or enter its executable name, one per line." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,0,0,6"/>
+            <TextBox x:Name="Exclusions" Height="78" AcceptsReturn="True" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Excluded apps"/>
+            <TextBlock x:Name="Error" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Margin="0,6,0,0"/>
+        </StackPanel></ScrollViewer>
+    </DockPanel>
+</Window>

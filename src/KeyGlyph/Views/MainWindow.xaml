@@ -14,17 +14,23 @@
                 </StackPanel>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                     <RadioButton x:Name="BindingsNav" Content="Bindings" Style="{StaticResource Tab}" GroupName="Page" Checked="Navigate"/>
+                    <RadioButton x:Name="ReplacementsNav" Content="Replacements" Style="{StaticResource Tab}" GroupName="Page" Checked="Navigate"/>
                     <RadioButton x:Name="KeyboardNav" Content="Keyboard layout" Style="{StaticResource Tab}" GroupName="Page" Checked="Navigate"/>
                     <RadioButton x:Name="PacksNav" Content="Preset packs" Style="{StaticResource Tab}" GroupName="Page" Checked="Navigate" Margin="3,0,0,0"/>
                 </StackPanel>
-                <Button x:Name="PauseButton" Grid.Column="2" Click="PauseClick" Padding="9,4" Background="{DynamicResource FieldBrush}">
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                <Button x:Name="PauseButton" Click="PauseClick" Padding="9,4" Background="{DynamicResource FieldBrush}">
                     <StackPanel Orientation="Horizontal">
                         <Ellipse x:Name="StatusDot" Width="7" Height="7" Margin="0,0,7,0"/>
                         <TextBlock x:Name="StatusText" FontSize="13" VerticalAlignment="Center"/>
-                        <Border Width="1" Height="13" Margin="9,0" Background="{DynamicResource LineBrush}"/>
+                        <Border x:Name="StatusDivider" Width="1" Height="13" Margin="9,0" Background="{DynamicResource LineBrush}"/>
                         <TextBlock x:Name="PauseAction" FontSize="13" FontWeight="SemiBold" VerticalAlignment="Center"/>
                     </StackPanel>
                 </Button>
+                <Button x:Name="PreferencesButton" Style="{StaticResource Quiet}" Width="34" Padding="4" Click="PreferencesClick" Margin="4,0,0,0" ToolTip="Preferences" AutomationProperties.Name="Preferences">
+                    <TextBlock Text="&#xE713;" Style="{StaticResource IconText}"/>
+                </Button>
+                </StackPanel>
             </Grid>
         </Border>
 
@@ -131,6 +137,7 @@
             </Grid>
 
             <views:KeyboardLayout x:Name="KeyboardPage" Visibility="Collapsed"/>
+            <views:ReplacementsPage x:Name="ReplacementLibrary" Visibility="Collapsed"/>
             <Grid x:Name="PacksPage" Visibility="Collapsed">
                 <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition/></Grid.RowDefinitions>
                 <StackPanel Margin="0,0,0,18">

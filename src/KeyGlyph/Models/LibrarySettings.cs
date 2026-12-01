@@ -9,6 +9,12 @@ namespace KeyGlyph.Models;
 
 public enum TypingAlphabet { Greek, Cyrillic }
 
+public sealed record TextReplacement(string Trigger, string Output, bool AfterSpace = false, bool Enabled = true)
+{
+    [JsonIgnore] public string Timing => AfterSpace ? "After Space" : "Instant";
+    [JsonIgnore] public string Preview => SymbolBinding.Preview(Output);
+}
+
 public sealed record AlphabetKeyOverride
 {
     public required TypingAlphabet Alphabet { get; init; }
@@ -43,6 +49,9 @@ public sealed record LibrarySettings
     public bool RunAtStartup { get; init; }
     public required IReadOnlyList<SymbolBinding> Bindings { get; init; }
     public IReadOnlyList<AlphabetKeyOverride> AlphabetOverrides { get; init; } = [];
+    public IReadOnlyList<TextReplacement> Replacements { get; init; } = [];
+    public bool ReplacementsEnabled { get; init; } = true;
+    public IReadOnlyList<string> ReplacementExcludedApps { get; init; } = [];
 
     public LibrarySettings Checked()
     {
@@ -51,8 +60,9 @@ public sealed record LibrarySettings
         if (AlphabetToggleKey != System.Windows.Input.Key.None && AlphabetToggleKey is < System.Windows.Input.Key.F1 or > System.Windows.Input.Key.F12)
             throw new InvalidDataException("Choose Off or F1 through F12 for the alphabet toggle.");
         if (!Enum.IsDefined(Alphabet)) throw new InvalidDataException("Choose Greek or Cyrillic for alphabet mode.");
-        if (!Presets.ModifierChoices.Contains(GreekModifier) || !Presets.ModifierChoices.Contains(MathModifier) || GreekModifier == MathModifier)
-            throw new InvalidDataException("Choose distinct pack modifiers from Caps Lock, Right Alt, and Ctrl + Alt.");
+        const ChordModifiers packKeys = ChordModifiers.CapsLock | ChordModifiers.RightAlt | ChordModifiers.Alt | ChordModifiers.Ctrl;
+        if (GreekModifier == 0 || MathModifier == 0 || ((GreekModifier | MathModifier) & ~packKeys) != 0 || GreekModifier == MathModifier)
+            throw new InvalidDataException("Each pack needs a different combination of Ctrl, Alt, Right Alt, or Caps Lock.");
         if (AlphabetOverrides is null || AlphabetOverrides.Count > 1024)
             throw new InvalidDataException("A library can contain up to 1,024 alphabet key assignments.");
         var positions = new HashSet<(TypingAlphabet, System.Windows.Input.Key, bool)>();
@@ -66,6 +76,27 @@ public sealed record LibrarySettings
         }
         if (Bindings is null || Bindings.Count > 4096)
             throw new InvalidDataException("A library must contain a list of up to 4,096 bindings.");
+        if (Replacements is null || Replacements.Count > 1024)
+            throw new InvalidDataException("A library can contain up to 1,024 text replacements.");
+        if (ReplacementExcludedApps == null || ReplacementExcludedApps.Count > 128 ||
+            ReplacementExcludedApps.Any(n => string.IsNullOrWhiteSpace(n) || n.Length > 255 ||
+                n.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || !n.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidDataException("Use executable names such as game.exe, one per line (up to 128 apps).");
+        var triggers = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var instant = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var rule in Replacements)
+        {
+            if (rule is null || string.IsNullOrEmpty(rule.Trigger) || rule.Trigger.Length is < 2 or > 48 ||
+                !rule.Trigger.All(c => char.IsAsciiLetterOrDigit(c) || c == '_'))
+                throw new InvalidDataException("Use 2–48 letters (A–Z), digits, or underscores for the abbreviation.");
+            if (!triggers.Add(rule.Trigger)) throw new InvalidDataException($"“{rule.Trigger}” is already in your library.");
+            if (!ValidOutput(rule.Output)) throw new InvalidDataException("Enter replacement text of up to 1,024 characters.");
+            if (rule.Enabled && !rule.AfterSpace) instant.Add(rule.Trigger);
+        }
+        foreach (var rule in Replacements.Where(r => r.Enabled))
+            for (int i = 2; i < rule.Trigger.Length; i++)
+                if (instant.Contains(rule.Trigger[..i]))
+                    throw new InvalidDataException($"“{rule.Trigger[..i]}” expands before “{rule.Trigger}” is complete. Set the shorter one to After Space.");
 
         var ids = new HashSet<string>(StringComparer.Ordinal);
         var enabled = new Dictionary<Shortcut, string>();

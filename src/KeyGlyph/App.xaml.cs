@@ -101,9 +101,17 @@ public partial class App : Application
                 previousCommand = StartupRegistration.Read();
                 StartupRegistration.Write(next.RunAtStartup ? StartupRegistration.Command() : null);
             }
-            try { SettingsStore.Write(_store.FilePath, next); }
+            bool replacementsChanged = !ReferenceEquals(Settings.Replacements, next.Replacements) ||
+                Settings.ReplacementsEnabled != next.ReplacementsEnabled ||
+                !ReferenceEquals(Settings.ReplacementExcludedApps, next.ReplacementExcludedApps);
+            try
+            {
+                if (replacementsChanged) Keyboard.SetReplacements(new(next));
+                SettingsStore.Write(_store.FilePath, next);
+            }
             catch
             {
+                if (replacementsChanged) Keyboard.SetReplacements(new(Settings));
                 if (startupChanged) StartupRegistration.Write(previousCommand);
                 throw;
             }

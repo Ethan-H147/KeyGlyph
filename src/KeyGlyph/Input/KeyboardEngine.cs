@@ -16,6 +16,7 @@ internal sealed class KeyboardEngine : IDisposable
     private readonly Thread _thread;
     private readonly HookProc _callback;
     private readonly ShortcutState _state = new();
+    private readonly TextExpansion _expansion = new();
     private Dispatcher? _pump;
     private nint _hook;
     private BindingMap _bindings;
@@ -26,7 +27,7 @@ internal sealed class KeyboardEngine : IDisposable
     public bool AlphabetActive => _state.AlphabetActive;
     public event Action? PauseChanged;
     public event Action? InputFailed;
-    public bool Paused { get => Volatile.Read(ref _paused) != 0; set { Volatile.Write(ref _paused, value ? 1 : 0); if (value) _pump?.Invoke(() => _state.AlphabetActive = false); } }
+    public bool Paused { get => Volatile.Read(ref _paused) != 0; set { Volatile.Write(ref _paused, value ? 1 : 0); if (value) _pump?.Invoke(() => { _state.AlphabetActive = false; _expansion.Reset(); }); } }
 
     public KeyboardEngine(LibrarySettings settings, Dispatcher ui)
     {
@@ -44,12 +45,13 @@ internal sealed class KeyboardEngine : IDisposable
                 _pump = Dispatcher.CurrentDispatcher;
                 _hook = SetWindowsHookEx(13, _callback, GetModuleHandle(null), 0);
                 if (_hook == 0) throw new Win32Exception(Marshal.GetLastWin32Error());
+                _expansion.Configure(new(settings));
                 RefreshHeldKeys();
             }
             catch (Exception ex) { error = ex; }
             finally { ready.Set(); }
             try { if (error is null) Dispatcher.Run(); }
-            finally { if (_hook != 0) UnhookWindowsHookEx(_hook); }
+            finally { _expansion.Dispose(); if (_hook != 0) UnhookWindowsHookEx(_hook); }
         }) { IsBackground = true, Name = "KeyGlyph keyboard" };
         _thread.SetApartmentState(ApartmentState.STA);
         _thread.Start();
@@ -66,11 +68,16 @@ internal sealed class KeyboardEngine : IDisposable
     });
 
     public void SetBindings(BindingMap map) => Volatile.Write(ref _bindings, map);
+    public void SetReplacements(ReplacementMatcher matcher) => _pump!.Invoke(() => _expansion.Configure(matcher));
     public void Record(nint window, Action<Decision> receive) => Volatile.Write(ref _capture, new(window, receive));
     public void EndRecording() => Volatile.Write(ref _capture, null);
     public void SetLayoutEditor(nint window) => Volatile.Write(ref _layoutEditor, window);
 
-    private void RefreshHeldKeys() => _state.Seed(vk => GetAsyncKeyState(vk) < 0);
+    private void RefreshHeldKeys()
+    {
+        _expansion.Reset();
+        _state.Seed(vk => GetAsyncKeyState(vk) < 0);
+    }
 
     // Releases on the lock screen or during sleep may never reach this desktop's hook.
     private void SessionSwitched(object sender, SessionSwitchEventArgs e)
@@ -107,8 +114,21 @@ internal sealed class KeyboardEngine : IDisposable
         var editor = Volatile.Read(ref _layoutEditor);
         bool editing = editor != 0 && editor == GetForegroundWindow();
         var decision = _state.Process(vk, data.ScanCode, down, Volatile.Read(ref _bindings), Paused || editing, recording);
-        if (decision.Action == KeyAction.Pass) return CallNextHookEx(0, code, message, pointer);
+        TextReplacement? replacement = null;
+        if (down)
+        {
+            if (decision.Action == KeyAction.Pass && !Paused && !_state.CapsHeld && !_state.AlphabetActive && !recording && !editing)
+                replacement = _expansion.Match(vk, data.ScanCode, _state.Held);
+            else _expansion.Reset();
+        }
+        if (decision.Action == KeyAction.Pass && replacement is null) return CallNextHookEx(0, code, message, pointer);
         bool sent = true;
+        if (replacement is not null)
+        {
+            _state.Claim(vk);
+            int erase = replacement.Trigger.Length - (replacement.AfterSpace ? 0 : 1);
+            sent = UnicodeSender.Type(replacement.Output + (replacement.AfterSpace ? " " : ""), _state.Held, erase);
+        }
         switch (decision.Action)
         {
             case KeyAction.ToggleAlphabet:

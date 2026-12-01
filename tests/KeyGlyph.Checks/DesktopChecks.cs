@@ -79,6 +79,7 @@ internal static class DesktopChecks
                 {
                     await LayoutChecks.DragRows(window, this, store);
                     LayoutChecks.Library(window, this, tray, store);
+                    await CheckReplacementPage(window);
                 }
                 else LayoutChecks.SearchField(window);
                 var grid = Find<DataGrid>(window, "BindingsGrid");
@@ -112,6 +113,63 @@ internal static class DesktopChecks
             }
             catch (Exception ex) { Error = ex; }
             finally { ExitApp(); }
+        }
+
+        private async Task CheckReplacementPage(Window window)
+        {
+            Find<RadioButton>(window, "ReplacementsNav").IsChecked = true;
+            var page = Find<ReplacementsPage>(window, "ReplacementLibrary");
+            window.UpdateLayout();
+            Snapshot(window, "replacements-first-run");
+            var drive = Dispatcher.InvokeAsync(() =>
+            {
+                var dialog = window.OwnedWindows.OfType<ReplacementEditor>().Single();
+                try
+                {
+                    Require(Find<TextBox>(dialog, "TriggerBox").Text == "personalemail1", "Email setup fills the trigger");
+                    Find<TextBox>(dialog, "OutputBox").Text = "name@example.test";
+                    Click(Find<Button>(dialog, "SaveRule"));
+                }
+                finally { if (dialog.IsVisible) dialog.Close(); }
+            }, DispatcherPriority.ApplicationIdle);
+            Click(Find<Button>(page, "EmailStart"));
+            await drive.Task;
+            Require(SettingsStore.Read(store.FilePath).Replacements.Single().Output == "name@example.test", "Email setup saved");
+            var search = Find<TextBox>(page, "Search");
+            search.Text = "none";
+            Require(Find<DataGrid>(page, "Rules").Items.Count == 0, "Search replacements");
+            search.Clear();
+            Click(Find<Button>(page, "TryButton"));
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            window.UpdateLayout();
+            Snapshot(window, "replacements-library");
+            bool light = Theme.Light;
+            Theme.Apply(!light);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Snapshot(window, "replacements-other-theme");
+            Theme.Apply(light);
+            var test = Find<TextBox>(page, "TestBox");
+            test.Text = "personalemail";
+            test.CaretIndex = test.Text.Length;
+            var composition = new System.Windows.Input.TextComposition(System.Windows.Input.InputManager.Current, test, "1");
+            test.RaiseEvent(new System.Windows.Input.TextCompositionEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, composition)
+                { RoutedEvent = System.Windows.Input.TextCompositionManager.PreviewTextInputEvent });
+            Require(test.Text == "name@example.test" && test.CaretIndex == test.Text.Length, "Try typing expands at the caret");
+            var prefs = Dispatcher.InvokeAsync(() =>
+            {
+                var dialog = window.OwnedWindows.OfType<PreferencesWindow>().Single();
+                try
+                {
+                    Find<TextBox>(dialog, "Exclusions").Text = "game.exe";
+                    Click(Find<Button>(dialog, "SavePreferences"));
+                }
+                finally { if (dialog.IsVisible) dialog.Close(); }
+            }, DispatcherPriority.ApplicationIdle);
+            Click(Find<Button>(window, "PreferencesButton"));
+            await prefs.Task;
+            Require(SettingsStore.Read(store.FilePath).ReplacementExcludedApps.Contains("game.exe"), "Preferences save exclusions");
+            Require(TryChange(s => s with { Replacements = [] }, out var error), error);
+            Find<RadioButton>(window, "BindingsNav").IsChecked = true;
         }
 
         private async Task ExerciseEditor(Window owner)
@@ -191,6 +249,18 @@ internal static class DesktopChecks
                 SendTo(window, ('B', true), ('B', false));
                 await Until(() => ReadText(edit) == prefix + "αΑΩ😀αаЯb", "Ordinary typing after the second F8");
                 Require(clipboardBefore == GetClipboardSequenceNumber(), "Clipboard changed during the typing check");
+                var rule = new TextReplacement("em1", "me@example.test");
+                Require(TryChange(s => s with { Replacements = [rule, new("sig", "Ω", true)] }, out var snippetError), snippetError);
+                void TypeWord(string word) => SendTo(window, word.SelectMany(c => new[] { ((int)char.ToUpperInvariant(c), true), ((int)char.ToUpperInvariant(c), false) }).ToArray());
+                string initial = ReadText(edit);
+                TypeWord(" em1");
+                await Until(() => ReadText(edit) == initial + " me@example.test", "Instant replacement in another process", () => ReadText(edit));
+                TypeWord(" sig ");
+                await Until(() => ReadText(edit) == initial + " me@example.test Ω ", "Space replacement keeps its space");
+                Require(TryChange(s => s with { ReplacementExcludedApps = [receiver.ProcessName + ".exe"] }, out snippetError), snippetError);
+                TypeWord("em1");
+                await Until(() => ReadText(edit).EndsWith("Ω em1"), "Excluded process keeps literal input");
+                Require(clipboardBefore == GetClipboardSequenceNumber(), "Replacement changed the clipboard");
                 Require(TryChange(_ => saved, out packError), packError);
             }
             finally

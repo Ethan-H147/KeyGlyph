@@ -10,7 +10,7 @@ internal static class UnicodeSender
     private static readonly int InputSize = Marshal.SizeOf<InputEvent>();
     private const HeldKeys AltKeys = HeldKeys.LeftAlt | HeldKeys.RightAlt;
 
-    internal static InputEvent[] Plan(string text, HeldKeys held)
+    internal static InputEvent[] Plan(string text, HeldKeys held, int backspaces = 0)
     {
         var inputs = new List<InputEvent>(text.Length * 2 + 16);
         if ((held & (HeldKeys.AltGrCtrl | HeldKeys.InitialCtrl)) != 0) held |= HeldKeys.LeftCtrl;
@@ -20,6 +20,11 @@ internal static class UnicodeSender
         {
             int key = ModifierOrder[i];
             if ((held & ShortcutState.Modifier(key)) != 0) inputs.Add(KeyEvent(key, true));
+        }
+        for (int i = 0; i < backspaces; i++)
+        {
+            inputs.Add(KeyEvent(0x08, false));
+            inputs.Add(KeyEvent(0x08, true));
         }
         foreach (char unit in text)
         {
@@ -32,7 +37,7 @@ internal static class UnicodeSender
         return inputs.ToArray();
     }
 
-    public static bool Type(string text, HeldKeys held) => Send(Plan(text, held));
+    public static bool Type(string text, HeldKeys held, int backspaces = 0) => Send(Plan(text, held, backspaces));
     public static bool TapCaps() => Send([KeyEvent(Caps, false), KeyEvent(Caps, true)]);
     public static bool MaskAlt(HeldKeys held) => (held & AltKeys) == 0 ||
         Send([KeyEvent(MenuMask, false), KeyEvent(MenuMask, true)]);

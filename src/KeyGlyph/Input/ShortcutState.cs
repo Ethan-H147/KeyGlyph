@@ -77,6 +77,8 @@ internal sealed class ShortcutState
     public Key AlphabetToggleKey { get; set; }
     public volatile bool AlphabetActive;
     public HeldKeys Held { get; private set; }
+    public bool CapsHeld => _capsDown;
+    public void Claim(int vk) => _routes[vk] = Route.Claimed;
 
     public static HeldKeys Modifier(int vk) => vk switch
     {
