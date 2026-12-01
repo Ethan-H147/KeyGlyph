@@ -9,6 +9,15 @@
                 <TextBlock Text="Keyboard layout" Style="{StaticResource PageTitle}"/>
                 <Button x:Name="ResetLayout" Grid.Column="1" Content="Restore default layout" Click="ResetLayoutClick" VerticalAlignment="Center"/>
             </Grid>
+            <WrapPanel Margin="0,10,0,6">
+                <RadioButton x:Name="ChooseGreek" Content="Greek" Style="{StaticResource Tab}" GroupName="KeyboardAlphabet" Click="AlphabetClick"/>
+                <RadioButton x:Name="ChooseCyrillic" Content="Cyrillic" Style="{StaticResource Tab}" GroupName="KeyboardAlphabet" Click="AlphabetClick"/>
+                <Button x:Name="ToggleKeyButton" Margin="12,0,0,0" Click="ChooseToggleKey" AutomationProperties.Name="Change toggle key"/>
+            </WrapPanel>
+            <WrapPanel Margin="0,4,0,8">
+                <TextBlock x:Name="ShortcutExample" Margin="0,0,22,0" FontWeight="SemiBold"/>
+                <TextBlock x:Name="ModeExample" FontWeight="SemiBold"/>
+            </WrapPanel>
             <TextBlock x:Name="ModeHint" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,2,0,15"/>
             <WrapPanel x:Name="Layers" AutomationProperties.Name="Keyboard preview layers" Margin="0,0,0,12"/>
             <Border Background="{DynamicResource BarBrush}" BorderBrush="{DynamicResource SoftLineBrush}"

@@ -47,21 +47,21 @@ internal static class DesktopChecks
         return 0;
     }
 
-    public static void Run(bool chrome, bool code, bool auditUi)
+    public static void Run(bool chrome, bool code, bool auditUi, bool checkDrag)
     {
         var directory = Directory.CreateTempSubdirectory("KeyGlyph-desktop-");
         try
         {
-            var app = new CheckApp(new SettingsStore(Path.Combine(directory.FullName, "bindings.json")), chrome, code, auditUi) { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            var app = new CheckApp(new SettingsStore(Path.Combine(directory.FullName, "bindings.json")), chrome, code, auditUi, checkDrag) { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/KeyGlyph;component/Views/Theme.xaml", UriKind.Relative) });
             app.Run();
             if (app.Error is not null) throw new InvalidOperationException("Desktop check failed.", app.Error);
-            Console.WriteLine(auditUi ? "Passed the desktop UI audit." : "Passed settings, key recorder, tray lifetime, and cross-process Unicode typing checks.");
+            Console.WriteLine(auditUi ? (checkDrag ? "Passed the desktop UI audit." : "Passed settings UI checks.") : "Passed settings, key recorder, tray lifetime, and cross-process Unicode typing checks.");
         }
         finally { foreach (var file in directory.GetFiles()) file.Delete(); directory.Delete(); }
     }
 
-    private sealed class CheckApp(SettingsStore store, bool chrome, bool code, bool auditUi) : App
+    private sealed class CheckApp(SettingsStore store, bool chrome, bool code, bool auditUi, bool checkDrag) : App
     {
         public Exception? Error { get; private set; }
 
@@ -77,7 +77,14 @@ internal static class DesktopChecks
                 Snapshot(window, "bindings");
                 if (auditUi)
                 {
-                    await LayoutChecks.DragRows(window, this, store);
+                    Require(Find<Border>(window, "FirstTry").IsVisible, "First launch offers a shortcut to try");
+                    Find<TextBox>(window, "FirstTryBox").Text = Settings.Bindings.First(b => b.Enabled).Output;
+                    Require(!Find<Border>(window, "FirstTry").IsVisible, "Trying the example completes setup");
+                    Find<RadioButton>(window, "KeyboardNav").IsChecked = true;
+                    await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                    Snapshot(window, "keyboard-overview");
+                    Find<RadioButton>(window, "BindingsNav").IsChecked = true;
+                    if (checkDrag) await LayoutChecks.DragRows(window, this, store);
                     LayoutChecks.Library(window, this, tray, store);
                     await CheckReplacementPage(window);
                 }
@@ -155,6 +162,20 @@ internal static class DesktopChecks
             test.RaiseEvent(new System.Windows.Input.TextCompositionEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, composition)
                 { RoutedEvent = System.Windows.Input.TextCompositionManager.PreviewTextInputEvent });
             Require(test.Text == "name@example.test" && test.CaretIndex == test.Text.Length, "Try typing expands at the caret");
+            var original = Settings.Replacements.ToArray();
+            Find<DataGrid>(page, "Rules").SelectedIndex = 0;
+            var remove = Dispatcher.InvokeAsync(() =>
+            {
+                var dialog = window.OwnedWindows.OfType<ReplacementEditor>().Single();
+                var confirm = LayoutChecks.AnswerConfirmation(dialog, true, null);
+                Click(Find<Button>(dialog, "DeleteRule"));
+                confirm.GetAwaiter().GetResult();
+            }, DispatcherPriority.ApplicationIdle);
+            Click(Find<Button>(page, "EditRule"));
+            await remove.Task;
+            Require(Settings.Replacements.Count == 0, "Replacement deleted");
+            Click(Find<Button>(window, "UndoDeleteButton"));
+            Require(SettingsStore.Read(store.FilePath).Replacements.SequenceEqual(original), "Undo restores saved replacement");
             var prefs = Dispatcher.InvokeAsync(() =>
             {
                 var dialog = window.OwnedWindows.OfType<PreferencesWindow>().Single();
@@ -250,16 +271,19 @@ internal static class DesktopChecks
                 await Until(() => ReadText(edit) == prefix + "αΑΩ😀αаЯb", "Ordinary typing after the second F8");
                 Require(clipboardBefore == GetClipboardSequenceNumber(), "Clipboard changed during the typing check");
                 var rule = new TextReplacement("em1", "me@example.test");
-                Require(TryChange(s => s with { Replacements = [rule, new("sig", "Ω", true)] }, out var snippetError), snippetError);
+                Require(TryChange(s => s with { Replacements = [rule, new("sig", "Ω", true), new(@"\uin", "∈")] }, out var snippetError), snippetError);
                 void TypeWord(string word) => SendTo(window, word.SelectMany(c => new[] { ((int)char.ToUpperInvariant(c), true), ((int)char.ToUpperInvariant(c), false) }).ToArray());
                 string initial = ReadText(edit);
                 TypeWord(" em1");
                 await Until(() => ReadText(edit) == initial + " me@example.test", "Instant replacement in another process", () => ReadText(edit));
                 TypeWord(" sig ");
                 await Until(() => ReadText(edit) == initial + " me@example.test Ω ", "Space replacement keeps its space");
+                SendTo(window, (0xDC, true), (0xDC, false));
+                TypeWord("uin");
+                await Until(() => ReadText(edit).EndsWith("Ω ∈"), "Backslash expansion in another process");
                 Require(TryChange(s => s with { ReplacementExcludedApps = [receiver.ProcessName + ".exe"] }, out snippetError), snippetError);
                 TypeWord("em1");
-                await Until(() => ReadText(edit).EndsWith("Ω em1"), "Excluded process keeps literal input");
+                await Until(() => ReadText(edit).EndsWith("∈em1"), "Excluded process keeps literal input");
                 Require(clipboardBefore == GetClipboardSequenceNumber(), "Replacement changed the clipboard");
                 Require(TryChange(_ => saved, out packError), packError);
             }
@@ -276,8 +300,29 @@ internal static class DesktopChecks
     internal static async Task Focus(nint window)
     {
         SetForegroundWindow(window);
+        if (GetForegroundWindow() != window && HwndSource.FromHwnd(window)?.RootVisual is Window owned)
+        {
+            var cursor = Forms.Cursor.Position;
+            bool topmost = owned.Topmost;
+            try
+            {
+                owned.Topmost = true;
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                var origin = owned.PointToScreen(new Point(0, 0));
+                var caption = new System.Drawing.Point((int)origin.X + 55, (int)origin.Y - 10);
+                if (WindowFromPoint(caption) == window)
+                {
+                    Forms.Cursor.Position = caption;
+                    mouse_event(2, 0, 0, 0, 0);
+                    mouse_event(4, 0, 0, 0, 0);
+                }
+            }
+            finally { owned.Topmost = topmost; Forms.Cursor.Position = cursor; }
+        }
         await Until(() => GetForegroundWindow() == window, "The isolated test window could not take focus");
     }
+    [DllImport("user32.dll")] private static extern nint WindowFromPoint(System.Drawing.Point point);
+    [DllImport("user32.dll")] private static extern void mouse_event(uint flags, int dx, int dy, uint data, nuint extra);
 
     internal static void SendTo(nint expectedWindow, params (int Key, bool Down)[] edges)
     {

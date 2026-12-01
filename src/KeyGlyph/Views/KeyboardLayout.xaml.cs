@@ -38,6 +38,35 @@ public partial class KeyboardLayout : UserControl
 
     public KeyboardLayout() => InitializeComponent();
 
+    private App App => (App)Application.Current;
+
+    private void AlphabetClick(object sender, RoutedEventArgs e)
+    {
+        var alphabet = sender == ChooseGreek ? TypingAlphabet.Greek : TypingAlphabet.Cyrillic;
+        if (!App.TryChange(s => s with { Alphabet = alphabet }, out var error))
+        {
+            Draw();
+            ((MainWindow)Window.GetWindow(this)).ShowNotice(error, true);
+        }
+    }
+
+    private void ChooseToggleKey(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = ToggleKeyButton, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        foreach (var key in new[] { Key.None }.Concat(Enumerable.Range((int)Key.F1, 12).Select(i => (Key)i)))
+        {
+            var item = new MenuItem { Header = key == Key.None ? "Off" : key.ToString(), IsChecked = key == App.Settings.AlphabetToggleKey };
+            item.Click += (_, _) =>
+            {
+                if (!App.TryChange(s => s with { AlphabetToggleKey = key }, out var error))
+                    ((MainWindow)Window.GetWindow(this)).ShowNotice(error, true);
+            };
+            menu.Items.Add(item);
+        }
+        ToggleKeyButton.ContextMenu = menu;
+        menu.IsOpen = true;
+    }
+
     internal void ShowLibrary(LibrarySettings settings)
     {
         if (ReferenceEquals(settings, _settings)) return;
@@ -70,10 +99,18 @@ public partial class KeyboardLayout : UserControl
     private void Draw()
     {
         var settings = _settings!;
-        string hint = settings.AlphabetToggleKey == Key.None ? "The alphabet toggle is off in Preset packs."
-            : $"Press {settings.AlphabetToggleKey} to switch between {settings.Alphabet} and ordinary typing.";
-        ModeHint.Text = (settings.Paused ? "Shortcuts are paused. " : "") + hint +
-            (_layer.Alphabet.HasValue ? " Select a key to edit its output." : " Select a key to see its shortcut.");
+        ChooseGreek.IsChecked = settings.Alphabet == TypingAlphabet.Greek;
+        ChooseCyrillic.IsChecked = settings.Alphabet == TypingAlphabet.Cyrillic;
+        ToggleKeyButton.Content = $"Toggle key: {(settings.AlphabetToggleKey == Key.None ? "Off" : settings.AlphabetToggleKey)}  ▾";
+        var binding = settings.Bindings.FirstOrDefault(b => b.Enabled && b.Id == "lower.alpha") ??
+            settings.Bindings.FirstOrDefault(b => b.Enabled);
+        var exampleKey = binding?.Shortcut.Key ?? Key.A;
+        var symbol = _map.Resolve(new Shortcut(ChordModifiers.None, exampleKey), true);
+        ShortcutExample.Text = binding == null ? "No enabled shortcuts" : $"{binding.Shortcut} → {binding.OutputPreview}";
+        ModeExample.Text = settings.AlphabetToggleKey == Key.None ? "Alphabet mode is off" :
+            $"{settings.AlphabetToggleKey}, then {Label(exampleKey)} → {symbol?.OutputPreview ?? Label(exampleKey)}";
+        ModeHint.Text = (settings.Paused ? "Shortcuts are paused. " : "") +
+            (_layer.Alphabet.HasValue ? "Select a key to edit its output." : "Select a key to see its shortcut.");
         ResetLayout.Visibility = _layer.Alphabet.HasValue ? Visibility.Visible : Visibility.Collapsed;
         ResetLayout.IsEnabled = settings.AlphabetOverrides.Any(e => e.Alphabet == settings.Alphabet);
         LayerTitle.Text = _layer.Alphabet.HasValue ? (_layer.Modifiers == 0 ? $"{settings.Alphabet} lowercase" : $"{settings.Alphabet} uppercase")
@@ -114,7 +151,7 @@ public partial class KeyboardLayout : UserControl
 
     private string? Command(Shortcut chord)
     {
-        if (chord.Modifiers == 0 && chord.Key == _settings!.AlphabetToggleKey) return $"Alphabet toggle · {_settings.Alphabet}";
+        if (chord.Modifiers == 0 && chord.Key == _settings!.AlphabetToggleKey) return $"Toggle key · {_settings.Alphabet}";
         return chord == Shortcut.Pause ? "Pause or resume shortcuts" : null;
     }
 

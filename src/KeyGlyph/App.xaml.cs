@@ -22,6 +22,7 @@ public partial class App : Application
     internal KeyboardEngine Keyboard { get; private set; } = null!;
     internal LibrarySettings Settings { get; private set; } = null!;
     internal WindowsTheme Theme { get; private set; } = null!;
+    internal bool FirstRun { get; private set; }
     internal bool Exiting { get; private set; }
     internal event Action? SettingsChanged;
 
@@ -64,6 +65,7 @@ public partial class App : Application
         Theme = new(this);
         Theme.Start();
         _store = store;
+        FirstRun = !File.Exists(store.FilePath);
         Settings = store.LoadOrCreate(out var recoveredCopy);
         Keyboard = new(Settings, Dispatcher);
         Keyboard.PauseChanged += SyncPause;

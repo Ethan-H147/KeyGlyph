@@ -31,6 +31,8 @@ public partial class MainWindow : Window
     private ICollectionView _view = null!;
     private IReadOnlyList<SymbolBinding>? _displayed;
     private (SymbolBinding Binding, int Index)? _deletedBinding;
+    private (TextReplacement Rule, int Index)? _deletedRule;
+    private SymbolBinding? _firstExample;
     private string _query = "", _shortcutQuery = "";
     private bool _ready;
     internal OpenFileDialog ImportDialog { get; } = new()
@@ -57,22 +59,29 @@ public partial class MainWindow : Window
             var padding = new Thickness(ActualWidth < 720 ? 6 : 13, 6, ActualWidth < 720 ? 6 : 13, 6);
             foreach (var tab in new[] { BindingsNav, ReplacementsNav, KeyboardNav, PacksNav }) tab.Padding = padding;
         };
-        foreach (var key in new[] { Key.None }.Concat(Enumerable.Range((int)Key.F1, 12).Select(i => (Key)i)))
-        {
-            var label = key == Key.None ? "Off" : key.ToString();
-            var choice = new RadioButton
-            {
-                Content = label, Tag = key, GroupName = "AlphabetToggleKey", Style = (Style)FindResource("Tab"),
-                Padding = new Thickness(8, 4, 8, 4), Margin = new Thickness(0, 0, 2, 0)
-            };
-            AutomationProperties.SetName(choice, $"Alphabet toggle {label}");
-            choice.Checked += ToggleKeyChanged;
-            ToggleKeys.Children.Add(choice);
-        }
         _ready = true;
         BindingsNav.IsChecked = true;
+        if (app.FirstRun && !app.Settings.Paused)
+        {
+            _firstExample = app.Settings.Bindings.FirstOrDefault(b => b.Enabled);
+            if (_firstExample != null)
+            {
+                FirstTryHint.Text = $"Try a symbol. Click the box and press {_firstExample.Shortcut} to type {_firstExample.OutputPreview}.";
+                FirstTry.Visibility = Visibility.Visible;
+            }
+        }
         _app.SettingsChanged += Refresh;
         Refresh();
+    }
+
+    private void DismissFirstTry(object sender, RoutedEventArgs e) => FirstTry.Visibility = Visibility.Collapsed;
+    private void FirstTryChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_firstExample != null && FirstTryBox.Text == _firstExample.Output)
+        {
+            FirstTry.Visibility = Visibility.Collapsed;
+            ShowNotice($"You typed {_firstExample.OutputPreview}. This shortcut also works in other apps.");
+        }
     }
 
     private void Refresh()
@@ -102,10 +111,6 @@ public partial class MainWindow : Window
         StatusDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, settings.Paused ? "WarningBrush" : "ActiveBrush");
         RefreshModifiers(GreekModifiers, settings.GreekModifier);
         RefreshModifiers(MathModifiers, settings.MathModifier);
-        foreach (RadioButton choice in ToggleKeys.Children) choice.IsChecked = (Key)choice.Tag == settings.AlphabetToggleKey;
-        (settings.Alphabet == TypingAlphabet.Greek ? ChooseGreek : ChooseCyrillic).IsChecked = true;
-        AlphabetExample.Text = settings.Alphabet == TypingAlphabet.Greek ? "A types α. Shift + A types Α."
-            : "Russian ЙЦУКЕН layout. F types а. Shift + F types А.";
         StatusText.Text = settings.Paused ? "Shortcuts paused" : _app.Keyboard.AlphabetActive ? $"{settings.Alphabet} typing" : "Shortcuts active";
         PauseAction.Text = settings.Paused ? "Resume" : "Pause";
         string action = settings.Paused ? "Resume shortcuts" : "Pause shortcuts";
@@ -211,26 +216,6 @@ public partial class MainWindow : Window
         custom.Content = Presets.ModifierChoices.Contains(selected) ? "Custom…" : Shortcut.FormatModifiers(selected) + "…";
     }
 
-    private void AlphabetSelected(object sender, RoutedEventArgs e)
-    {
-        var alphabet = sender == ChooseGreek ? TypingAlphabet.Greek : TypingAlphabet.Cyrillic;
-        if (_ready && alphabet != _app.Settings.Alphabet && !_app.TryChange(s => s with { Alphabet = alphabet }, out var error))
-        {
-            Refresh();
-            ShowNotice(error, true);
-        }
-    }
-
-    private void ToggleKeyChanged(object sender, RoutedEventArgs e)
-    {
-        var key = (Key)((RadioButton)sender).Tag;
-        if (key != _app.Settings.AlphabetToggleKey && !_app.TryChange(s => s with { AlphabetToggleKey = key }, out var error))
-        {
-            Refresh();
-            ShowNotice(error, true);
-        }
-    }
-
     private void PauseClick(object sender, RoutedEventArgs e) => _app.TogglePause();
     private void PreferencesClick(object sender, RoutedEventArgs e)
     {
@@ -329,6 +314,17 @@ public partial class MainWindow : Window
 
     private void UndoDeleteClick(object sender, RoutedEventArgs e)
     {
+        if (_deletedRule is { } entry)
+        {
+            if (!_app.TryChange(s =>
+            {
+                var rules = s.Replacements.ToList();
+                rules.Insert(Math.Min(entry.Index, rules.Count), entry.Rule);
+                return s with { Replacements = rules };
+            }, out var message)) ShowNotice(message, true, deletedRule: entry);
+            else ShowNotice($"Restored “{entry.Rule.Trigger}”.");
+            return;
+        }
         if (_deletedBinding is not { } deleted) return;
         if (!_app.TryChange(s =>
         {
@@ -349,33 +345,45 @@ public partial class MainWindow : Window
     }
 
     private void ImportClick(object sender, RoutedEventArgs e)
+        => ImportLibrary(this);
+    internal bool ImportLibrary(Window owner)
     {
         var dialog = ImportDialog;
-        if (dialog.ShowDialog(this) != true) return;
+        if (dialog.ShowDialog(owner) != true) return false;
         try
         {
             var imported = SettingsStore.Read(dialog.FileName);
             string startup = imported.RunAtStartup ? "on" : "off";
             string pause = imported.Paused ? "paused" : "active";
-            if (!ConfirmDialog.Ask(this, "Replace your library?", $"Replace your current library with {imported.Bindings.Count} bindings and {imported.Replacements.Count} text replacements? Shortcuts will be {pause} and Run at Startup will be {startup}. Selected alphabet: {imported.Alphabet}. Alphabet toggle: {(imported.AlphabetToggleKey == Key.None ? "Off" : imported.AlphabetToggleKey.ToString())}.", "Replace library")) return;
-            if (!_app.TryChange(_ => imported, out var error, applyPause: true)) ShowNotice(error, true);
-            else ShowNotice($"Imported {imported.Bindings.Count} bindings.");
+            if (!ConfirmDialog.Ask(owner, "Replace your library?", $"Replace your current library with {imported.Bindings.Count} bindings and {imported.Replacements.Count} text replacements? Shortcuts will be {pause} and Run at Startup will be {startup}. Selected alphabet: {imported.Alphabet}. Toggle key: {(imported.AlphabetToggleKey == Key.None ? "Off" : imported.AlphabetToggleKey.ToString())}.", "Replace library")) return false;
+            if (!_app.TryChange(_ => imported, out var error, applyPause: true)) ReportLibraryResult(owner, error, true);
+            else { ReportLibraryResult(owner, "Library imported."); return true; }
         }
-        catch (Exception ex) when (App.IsSettingsError(ex)) { ShowNotice($"Import failed. {ex.Message}", true); }
+        catch (Exception ex) when (App.IsSettingsError(ex)) { ReportLibraryResult(owner, $"Import failed. {ex.Message}", true); }
+        return false;
     }
 
     private void ExportClick(object sender, RoutedEventArgs e)
+        => ExportLibrary(this);
+    internal void ExportLibrary(Window owner)
     {
         var dialog = ExportDialog;
-        if (dialog.ShowDialog(this) != true) return;
-        try { SettingsStore.Write(dialog.FileName, _app.Settings); ShowNotice($"Exported {_rows.Count} bindings to {dialog.FileName}."); }
-        catch (Exception ex) when (App.IsSettingsError(ex)) { ShowNotice($"Export failed. {ex.Message}", true); }
+        if (dialog.ShowDialog(owner) != true) return;
+        try { SettingsStore.Write(dialog.FileName, _app.Settings); ReportLibraryResult(owner, $"Exported {_rows.Count} bindings to {dialog.FileName}."); }
+        catch (Exception ex) when (App.IsSettingsError(ex)) { ReportLibraryResult(owner, $"Export failed. {ex.Message}", true); }
     }
 
-    internal void ShowNotice(string text, bool error = false, (SymbolBinding Binding, int Index)? deleted = null)
+    private void ReportLibraryResult(Window owner, string message, bool error = false)
+    {
+        ShowNotice(message, error);
+        if (owner is PreferencesWindow preferences) preferences.Error.Text = message;
+    }
+
+    internal void ShowNotice(string text, bool error = false, (SymbolBinding Binding, int Index)? deleted = null, (TextReplacement Rule, int Index)? deletedRule = null)
     {
         _deletedBinding = deleted;
-        UndoDeleteButton.Visibility = deleted.HasValue ? Visibility.Visible : Visibility.Collapsed;
+        _deletedRule = deletedRule;
+        UndoDeleteButton.Visibility = deleted.HasValue || deletedRule.HasValue ? Visibility.Visible : Visibility.Collapsed;
         Notice.Text = text;
         Notice.SetResourceReference(TextBlock.ForegroundProperty, error ? "WarningBrush" : "MutedBrush");
         NoticeBar.Visibility = Visibility.Visible;

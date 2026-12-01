@@ -35,6 +35,7 @@ public partial class ReplacementsPage : UserControl
     private void SelectedRuleChanged(object sender, SelectionChangedEventArgs e) { if (EditRule != null) EditRule.IsEnabled = Rules.SelectedItem != null; }
     private void OpenEditor(TextReplacement? existing, string trigger, string output, bool afterSpace = false, bool enabled = true)
     {
+        int index = existing == null ? -1 : App.Settings.Replacements.ToList().IndexOf(existing);
         var dialog = new ReplacementEditor(Owner, existing, trigger, output, afterSpace, enabled);
         if (dialog.ShowDialog() != true) return;
         if (dialog.Saved is { } saved)
@@ -44,7 +45,7 @@ public partial class ReplacementsPage : UserControl
             Rules.ScrollIntoView(saved);
             Owner.ShowNotice($"Saved “{saved.Trigger}”.");
         }
-        else Owner.ShowNotice("Replacement deleted.");
+        else if (existing != null) Owner.ShowNotice($"Deleted “{existing.Trigger}”.", deletedRule: (existing, index));
     }
     private void AddClick(object sender, RoutedEventArgs e) => OpenEditor(null, "", "");
     private void EmailClick(object sender, RoutedEventArgs e) => OpenEditor(null, "personalemail1", "");
@@ -89,12 +90,16 @@ public partial class ReplacementsPage : UserControl
     private bool TryExample(string typed)
     {
         if (App.Settings.Paused || !App.Settings.ReplacementsEnabled || App.Keyboard.AlphabetActive || typed.Length != 1 || TestBox.SelectionLength != 0) return false;
-        int end = TestBox.CaretIndex, start = end;
-        while (start > 0 && (char.IsLetterOrDigit(TestBox.Text[start - 1]) || TestBox.Text[start - 1] == '_')) start--;
+        int end = TestBox.CaretIndex;
         bool spaced = typed == " ";
-        string trigger = TestBox.Text[start..end] + (spaced ? "" : typed);
-        var rule = App.Settings.Replacements.FirstOrDefault(r => r.Enabled && r.AfterSpace == spaced && r.Trigger.Equals(trigger, StringComparison.OrdinalIgnoreCase));
+        string prefix = TestBox.Text[..end] + (spaced ? "" : typed);
+        var rule = App.Settings.Replacements.Where(r => r.Enabled && r.AfterSpace == spaced &&
+            prefix.EndsWith(r.Trigger, StringComparison.OrdinalIgnoreCase) &&
+            (prefix.Length == r.Trigger.Length || !Input.ReplacementMatcher.IsWord(r.Trigger[0]) ||
+             !Input.ReplacementMatcher.IsWord(prefix[prefix.Length - r.Trigger.Length - 1])))
+            .MaxBy(r => r.Trigger.Length);
         if (rule == null) return false;
+        int start = prefix.Length - rule.Trigger.Length;
         TestBox.Select(start, end - start);
         string output = rule.Output + (spaced ? " " : "");
         TestBox.SelectedText = output;

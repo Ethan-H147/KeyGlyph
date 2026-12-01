@@ -1,20 +1,22 @@
 # KeyGlyph
 
-KeyGlyph is a Windows 11 tray app that expands text abbreviations and types Unicode symbols without using the clipboard.
+Type Greek, Russian Cyrillic, and Unicode symbols with keyboard shortcuts, or expand abbreviations into saved text. KeyGlyph runs in the Windows system tray.
+
+**[Download KeyGlyph for Windows 11 (x64)](https://github.com/Ethan-H147/KeyGlyph/releases/latest/download/KeyGlyph-Setup-x64.exe)** · [Release notes](https://github.com/Ethan-H147/KeyGlyph/releases)
+
+Run the installer and choose **Open KeyGlyph**. It installs for your Windows account and includes the .NET runtime.
+
+![KeyGlyph keyboard layout showing the Greek alphabet, toggle key, and shortcut examples](docs/keyboard-layout.png)
 
 ## Quick start
 
-From the project folder, run with the .NET 8 SDK:
+- **Symbols.** Try the shortcut shown on first launch. Change pack modifiers under **Preset packs** or edit individual shortcuts under **Bindings**.
+- **Alphabets.** Open **Keyboard layout**, choose Greek or Cyrillic, and press the **Toggle key** (F8 by default) to switch between alphabet mode and ordinary typing.
+- **Text replacements.** Open **Replacements → Set up my email** or add your own abbreviation. Choose instant expansion or expansion after Space.
+- **Pause.** Use the tray menu or press Ctrl+Alt+F12. Double-click the tray icon to reopen Settings.
 
-```powershell
-dotnet run --project src/KeyGlyph -c Release
-```
+Matching happens locally on your PC. **Preferences → Library backup** exports your bindings, layouts, preferences, and saved replacement text, including any personal addresses or signatures.
 
-- **Text replacements.** Open **Replacements → Set up my email**, enter your address, and save. Type `personalemail1` to insert it. Each abbreviation can expand instantly or after Space.
-- **Alphabet typing.** Press **F8** to enter Greek mode (`A` → α, `Shift+A` → Α). Press F8 again to exit. Choose Russian Cyrillic under **Preset packs**, or edit individual keys under **Keyboard layout**.
-- **Symbol shortcuts.** In **Preset packs → Pack shortcuts**, choose the modifier for Greek or math. Pick **Custom…** to combine keys. Add or reorder individual shortcuts under **Bindings**.
-- **Preferences.** Set startup behavior or exclude apps from text replacements. Pause or resume KeyGlyph with `Ctrl+Alt+F12` or the tray menu.
+## Development
 
-Closing Settings leaves KeyGlyph running. Double-click the tray icon to reopen it. Use **Bindings → Export JSON** to back up your library, including replacement text.
-
-Run checks with `dotnet run --project tests/KeyGlyph.Checks -c Release`.
+On Windows with the .NET 10 SDK, run `dotnet run --project src/KeyGlyph`. Run checks with `dotnet run --project tests/KeyGlyph.Checks -c Release`. The [installer recipe](installer/README.md) builds the Windows download.

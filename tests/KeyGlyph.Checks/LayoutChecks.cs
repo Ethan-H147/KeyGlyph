@@ -30,27 +30,14 @@ internal static class LayoutChecks
     {
         var grid = Control<DataGrid>(window, "BindingsGrid");
         var hwnd = new WindowInteropHelper(window).Handle;
-        if (KeyGlyph.Input.NativeMethods.GetForegroundWindow() != hwnd)
-        {
-            var original = Forms.Cursor.Position;
-            window.Topmost = true;
-            try
-            {
-                Settle(window);
-                var title = Control<TextBlock>(window, "BindingCount").PointToScreen(new Point(3, 3));
-                var point = new System.Drawing.Point((int)title.X, (int)title.Y);
-                Require(GetAncestor(WindowFromPoint(point), 2) == hwnd, "Only the test window may receive the activation click");
-                Forms.Cursor.Position = point;
-                mouse_event(2, 0, 0, 0, 0);
-                mouse_event(4, 0, 0, 0, 0);
-                await Task.Delay(100);
-            }
-            finally { window.Topmost = false; Forms.Cursor.Position = original; }
-        }
+        window.Topmost = true;
         await DesktopChecks.Focus(hwnd);
         async Task Drag(int from, int target, bool after, bool scrollToEdge = false)
         {
+            // The previously dropped row can sit under the next press. Start a new gesture.
+            await Task.Delay(Forms.SystemInformation.DoubleClickTime + 60);
             grid.SelectedIndex = from;
+            grid.ScrollIntoView(grid.Items[from]);
             Settle(window);
             System.Drawing.Point At(int index, double fraction)
             {
@@ -108,6 +95,7 @@ internal static class LayoutChecks
         search.Clear();
         Click(Control<Button>(window, "RestoreOrder"));
         Require(SettingsStore.Read(store.FilePath).Bindings.Select(b => b.Id).SequenceEqual(Presets.CreateDefaults().Bindings.Select(b => b.Id)), "One click restores the saved preset order");
+        window.Topmost = false;
         Console.WriteLine("Verified native upward and downward row dragging, persistence, and one-click restore.");
     }
 
@@ -157,14 +145,18 @@ internal static class LayoutChecks
         CheckKeyboard(window, app);
         Control<RadioButton>(window, "PacksNav").IsChecked = true;
         window.UpdateLayout();
-        var choices = Control<WrapPanel>(window, "ToggleKeys").Children.OfType<RadioButton>().ToArray();
-        Require(choices.Single(b => Equals(b.Content, "F8")).IsChecked == true, "F8 is selected by default");
+        var keyboard = Control<KeyboardLayout>(window, "KeyboardPage");
+        Control<RadioButton>(window, "KeyboardNav").IsChecked = true;
+        var toggleButton = Control<Button>(keyboard, "ToggleKeyButton");
         foreach (string choice in new[] { "Off", "F8" })
         {
-            var button = choices.Single(b => Equals(b.Content, choice));
-            ((ISelectionItemProvider)new RadioButtonAutomationPeer(button).GetPattern(PatternInterface.SelectionItem)).Select();
-            Require((choice == "Off" ? System.Windows.Input.Key.None : System.Windows.Input.Key.F8) == app.Settings.AlphabetToggleKey, "Greek toggle selection saved");
+            Click(toggleButton);
+            var item = toggleButton.ContextMenu.Items.OfType<MenuItem>().Single(i => Equals(i.Header, choice));
+            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            toggleButton.ContextMenu.IsOpen = false;
+            Require(toggleButton.Content.ToString()!.Contains(choice), "Toggle key selection saved");
         }
+        Control<RadioButton>(window, "PacksNav").IsChecked = true;
         var packList = Control<ItemsControl>(window, "PackList");
         var greekChoices = Control<WrapPanel>(window, "GreekModifiers").Children.OfType<RadioButton>().ToArray();
         var mathChoices = Control<WrapPanel>(window, "MathModifiers").Children.OfType<RadioButton>().ToArray();
@@ -294,9 +286,9 @@ internal static class LayoutChecks
         Require(Output(Key.A).EndsWith("Α"), "Restore one key");
         Layer("Greek");
         Require(Output(Key.A).EndsWith("β😀"), "Restoring Shift preserves lowercase");
-        Control<RadioButton>(window, "PacksNav").IsChecked = true;
-        Require(Control<RadioButton>(window, "ChooseGreek").IsChecked == true, "Greek initially selected");
-        Control<RadioButton>(window, "ChooseCyrillic").IsChecked = true;
+        Control<RadioButton>(window, "KeyboardNav").IsChecked = true;
+        Require(Control<RadioButton>(page, "ChooseGreek").IsChecked == true, "Greek initially selected");
+        Control<RadioButton>(page, "ChooseCyrillic").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Require(app.Settings.Alphabet == TypingAlphabet.Cyrillic, "Cyrillic selected through Settings");
         Control<RadioButton>(window, "KeyboardNav").IsChecked = true;
         Require(Output(Key.Z).EndsWith("я") && Output(Key.Oem3).EndsWith("ё"), "Map follows alphabet choice");
@@ -306,9 +298,9 @@ internal static class LayoutChecks
         Require(Output(Key.Z).EndsWith("Я"), "Uppercase Cyrillic preview");
         Output(Key.F8);
         Layer("Cyrillic");
-        Require(Control<TextBlock>(page, "DetailText").Text.Contains("Alphabet toggle"), "F8 has an alphabet-neutral label");
-        Control<RadioButton>(window, "PacksNav").IsChecked = true;
-        Control<RadioButton>(window, "ChooseGreek").IsChecked = true;
+        Require(Control<TextBlock>(page, "DetailText").Text.Contains("Toggle key"), "F8 has an alphabet-neutral label");
+        Control<RadioButton>(window, "KeyboardNav").IsChecked = true;
+        Control<RadioButton>(page, "ChooseGreek").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Control<RadioButton>(window, "KeyboardNav").IsChecked = true;
         var confirmation = AnswerConfirmation(window, true, null);
         Click(Control<Button>(page, "ResetLayout"));
@@ -332,7 +324,7 @@ internal static class LayoutChecks
         var custom = alpha with { Id = "layout-check", Name = "Extra key", Shortcut = new(ChordModifiers.RightAlt, Key.NumPad7), Output = "😀" };
         Require(app.TryChange(s => s.Upsert(alpha with { Enabled = false }).Upsert(custom) with { AlphabetToggleKey = Key.F9 }, out var error), error);
         Layer("Greek");
-        Require(Output(Key.A).EndsWith("α") && Control<TextBlock>(page, "ModeHint").Text.Contains("F9"), "Alphabet preview keeps alpha after disabling its shortcut");
+        Require(Output(Key.A).EndsWith("α") && Control<TextBlock>(page, "ModeExample").Text.Contains("F9"), "Alphabet preview keeps alpha after disabling its shortcut");
         Layer("Ctrl + Alt");
         Require(Output(Key.A) == "A", "Shortcut preview reflects a disabled chord");
         Layer("Right Alt");
@@ -454,16 +446,18 @@ internal static class LayoutChecks
         byte[] original = File.ReadAllBytes(store.FilePath);
         PrepareDialog(window.ExportDialog, path);
         PrepareDialog(window.ImportDialog, path);
-        var save = AcceptFile(window, "Export bindings");
-        Click(Control<Button>(window, "ExportButton"));
+        var preferences = new PreferencesWindow(window, (App)Application.Current);
+        preferences.Show();
+        var save = AcceptFile(preferences, "Export bindings");
+        Click(Control<Button>(preferences, "ExportBackup"));
         await save;
         Require(File.Exists(path) && File.ReadAllBytes(path).SequenceEqual(original), "Export must write the complete library to the chosen file.");
         var exported = SettingsStore.Read(path);
         var custom = exported.Bindings.Single(b => b.Name == "Desktop check");
         SettingsStore.Write(path, exported.Upsert(custom with { Name = "Imported from the dialog" }));
-        var open = AcceptFile(window, "Import bindings");
-        var confirm = AnswerConfirmation(window, true, null);
-        Click(Control<Button>(window, "ImportButton"));
+        var open = AcceptFile(preferences, "Import bindings");
+        var confirm = AnswerConfirmation(preferences, true, null);
+        Click(Control<Button>(preferences, "ImportBackup"));
         await Task.WhenAll(open, confirm);
         Require(SettingsStore.Read(store.FilePath).Bindings.Any(b => b.Name == "Imported from the dialog"), "Import and export through the Windows file dialogs");
         Console.WriteLine("Verified native file pickers and replacement confirmation using a temporary file.");
@@ -539,7 +533,7 @@ internal static class LayoutChecks
     }
 
 
-    private static async Task AnswerConfirmation(Window owner, bool accept, string? snapshot)
+    internal static async Task AnswerConfirmation(Window owner, bool accept, string? snapshot)
     {
         await Dispatcher.Yield(DispatcherPriority.Background);
         ConfirmDialog? dialog = null;

@@ -36,4 +36,10 @@ public partial class PreferencesWindow : Window
         var names = Exclusions.Text.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         Exclusions.Text = string.Join(Environment.NewLine, names.Append(picker.SafeFileName).Distinct(StringComparer.OrdinalIgnoreCase));
     }
+
+    private void ExportLibrary(object sender, RoutedEventArgs e) => ((MainWindow)Owner).ExportLibrary(this);
+    private void ImportLibrary(object sender, RoutedEventArgs e)
+    {
+        if (((MainWindow)Owner).ImportLibrary(this)) Close();
+    }
 }

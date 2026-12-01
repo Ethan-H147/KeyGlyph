@@ -29,8 +29,8 @@ internal static class Program
             CheckInjection();
             Console.WriteLine("Passed preset, persistence, shortcut routing, and native input batch checks.");
             bool chrome = args.Contains("--chrome"), code = args.Contains("--vscode");
-            bool ui = args.Contains("--ui");
-            if (args.Contains("--desktop") || ui || chrome || code) DesktopChecks.Run(chrome, code, ui);
+            bool ui = args.Contains("--ui") || args.Contains("--settings");
+            if (args.Contains("--desktop") || ui || chrome || code) DesktopChecks.Run(chrome, code, ui, args.Contains("--ui"));
             return 0;
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
@@ -103,12 +103,21 @@ internal static class Program
     {
         var email = new TextReplacement("personalemail1", "me@example.test");
         var shortForm = new TextReplacement("sig", "Best,", true);
-        var library = (Presets.CreateDefaults() with { Replacements = [email, shortForm] }).Checked();
+        var command = new TextReplacement(@"\uin", "∈");
+        var phrase = new TextReplacement("r->s", "→", true);
+        var library = (Presets.CreateDefaults() with { Replacements = [email, shortForm, command, phrase] }).Checked();
         var matcher = new ReplacementMatcher(library);
-        TextReplacement? Type(string word) => word.Select(matcher.Advance).Last();
+        TextReplacement? Type(string word)
+        {
+            TextReplacement? match = null;
+            foreach (char c in word) match = matcher.Advance(c);
+            return match;
+        }
         Require(Type("PERSONALEMAIL1") == email, "Instant expansion ignores case");
         Require(Type(" xpersonalemail1") == null, "Abbreviations do not match inside a continuously typed word");
         Require(Type(" sig") == null && Type(" ") == shortForm, "Space expansion waits for the delimiter");
+        Require(Type(@"word\uin") == command && Type(@" \uin") == command, "Backslash starts a command anywhere");
+        Require(Type(" r->s ") == phrase, "Punctuation within a space-triggered abbreviation");
         Type("personal");
         matcher.Reset();
         Require(Type("email1") == null, "Reset discards partial matches");

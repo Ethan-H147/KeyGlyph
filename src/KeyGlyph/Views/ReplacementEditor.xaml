@@ -15,7 +15,7 @@
                 <TextBlock Text="{Binding Title, RelativeSource={RelativeSource AncestorType=Window}}" FontSize="23" FontWeight="SemiBold"/>
                 <Label Content="_Abbreviation" Target="{Binding ElementName=TriggerBox}" Foreground="{DynamicResource InkBrush}" Padding="0" Margin="0,16,0,5"/>
                 <TextBox x:Name="TriggerBox" MaxLength="48" FontFamily="Consolas" AutomationProperties.Name="Abbreviation"/>
-                <TextBlock Text="Use letters, numbers, or underscores. Uppercase and lowercase both match." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                <TextBlock Text="Use 2–48 letters, digits, or punctuation marks. No spaces." Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,4,0,0"/>
                 <Label Content="_Replace with" Target="{Binding ElementName=OutputBox}" Foreground="{DynamicResource InkBrush}" Padding="0" Margin="0,14,0,5"/>
                 <TextBox x:Name="OutputBox" Height="76" MaxLength="1024" AcceptsReturn="True" TextWrapping="Wrap" VerticalContentAlignment="Top" VerticalScrollBarVisibility="Auto" AutomationProperties.Name="Replacement text"/>
                 <TextBlock Text="Expand" Style="{StaticResource FieldLabel}" Margin="0,14,0,5"/>

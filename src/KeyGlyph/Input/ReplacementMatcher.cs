@@ -4,7 +4,7 @@ using KeyGlyph.Models;
 
 namespace KeyGlyph.Input;
 
-// Only a position in the configured trigger tree is retained between keystrokes.
+// Track configured prefixes only. Punctuation can continue one trigger and start another.
 internal sealed class ReplacementMatcher
 {
     private sealed class Node
@@ -14,7 +14,9 @@ internal sealed class ReplacementMatcher
     }
 
     private readonly Node _root = new();
-    private Node? _position;
+    private List<Node> _positions = new(), _next = new();
+    private bool _previousWord;
+    internal static bool IsWord(char c) => char.IsLetterOrDigit(c) || c == '_';
     internal bool Active => _root.Children.Count != 0;
     internal HashSet<string> ExcludedApps { get; } = new(StringComparer.OrdinalIgnoreCase);
     internal ReplacementMatcher(LibrarySettings settings) : this(settings.ReplacementsEnabled ? settings.Replacements : [])
@@ -36,19 +38,36 @@ internal sealed class ReplacementMatcher
         Reset();
     }
 
-    internal void Reset() => _position = _root;
+    internal void Reset()
+    {
+        _positions.Clear();
+        _previousWord = false;
+    }
 
     internal TextReplacement? Advance(char c)
     {
-        if (c == ' ' && _position?.Rule is { AfterSpace: true } spaced)
+        if (c == ' ')
         {
+            TextReplacement? spaced = null;
+            foreach (var node in _positions)
+                if (node.Rule is { AfterSpace: true } rule) { spaced = rule; break; }
             Reset();
             return spaced;
         }
-        if (!char.IsLetterOrDigit(c) && c != '_') { Reset(); return null; }
-        _position = _position?.Children.GetValueOrDefault(char.ToLowerInvariant(c));
-        if (_position?.Rule is not { AfterSpace: false } instant) return null;
-        _position = null;
-        return instant;
+        char key = char.ToLowerInvariant(c);
+        _next.Clear();
+        foreach (var node in _positions)
+            if (node.Children.TryGetValue(key, out var child)) _next.Add(child);
+        bool word = IsWord(c);
+        if ((!word || !_previousWord) && _root.Children.TryGetValue(key, out var first)) _next.Add(first);
+        (_positions, _next) = (_next, _positions);
+        _previousWord = word;
+        foreach (var node in _positions)
+            if (node.Rule is { AfterSpace: false } instant)
+            {
+                _positions.Clear();
+                return instant;
+            }
+        return null;
     }
 }

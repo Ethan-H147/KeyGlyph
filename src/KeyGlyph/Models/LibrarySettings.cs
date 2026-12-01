@@ -87,8 +87,8 @@ public sealed record LibrarySettings
         foreach (var rule in Replacements)
         {
             if (rule is null || string.IsNullOrEmpty(rule.Trigger) || rule.Trigger.Length is < 2 or > 48 ||
-                !rule.Trigger.All(c => char.IsAsciiLetterOrDigit(c) || c == '_'))
-                throw new InvalidDataException("Use 2–48 letters (A–Z), digits, or underscores for the abbreviation.");
+                !rule.Trigger.All(c => c is >= '!' and <= '~'))
+                throw new InvalidDataException("Use 2–48 printable ASCII characters, including punctuation, without spaces.");
             if (!triggers.Add(rule.Trigger)) throw new InvalidDataException($"“{rule.Trigger}” is already in your library.");
             if (!ValidOutput(rule.Output)) throw new InvalidDataException("Enter replacement text of up to 1,024 characters.");
             if (rule.Enabled && !rule.AfterSpace) instant.Add(rule.Trigger);
