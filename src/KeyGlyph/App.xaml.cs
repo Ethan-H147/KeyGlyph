@@ -2,7 +2,9 @@ using System;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Interop;
 using KeyGlyph.Input;
 using KeyGlyph.Models;
 using KeyGlyph.Storage;
@@ -19,6 +21,10 @@ public partial class App : Application
     private TrayHost? _tray;
     private MainWindow? _settingsWindow;
     private DateTime _lastInputNotice;
+    private QuickHotkeys _quickHotkeys = null!;
+    private bool _quickActionOpen;
+    private int _readingSelection;
+    internal string? QuickShortcutWarning => _quickHotkeys.Warning;
     internal KeyboardEngine Keyboard { get; private set; } = null!;
     internal LibrarySettings Settings { get; private set; } = null!;
     internal WindowsTheme Theme { get; private set; } = null!;
@@ -46,6 +52,7 @@ public partial class App : Application
                 Dispatcher.BeginInvoke(new Action(OpenSettings)), null, Timeout.Infinite, executeOnlyOnce: false);
             if (!trayOnly) OpenSettings();
             if (recoveredCopy is not null) Notify($"Restored presets. Your previous file is saved at {recoveredCopy}.");
+            if (QuickShortcutWarning is { } warning) Notify(warning);
             try
             {
                 string? command = Settings.RunAtStartup ? StartupRegistration.Command() : null;
@@ -68,6 +75,9 @@ public partial class App : Application
         FirstRun = !File.Exists(store.FilePath);
         Settings = store.LoadOrCreate(out var recoveredCopy);
         Keyboard = new(Settings, Dispatcher);
+        _quickHotkeys = new();
+        _quickHotkeys.Configure(Settings);
+        _quickHotkeys.Invoked += (action, target) => Dispatcher.BeginInvoke(new Action(() => OpenQuickAction(action, target)));
         Keyboard.PauseChanged += SyncPause;
         Keyboard.InputFailed += InputFailed;
         Keyboard.AlphabetModeChanged += () =>
@@ -76,6 +86,57 @@ public partial class App : Application
             if (_settingsWindow?.IsVisible != true) _tray?.Notify(Keyboard.AlphabetActive ? $"{Settings.Alphabet} typing on. Press {Settings.AlphabetToggleKey} to exit." : "Alphabet mode off.");
         };
         return recoveredCopy;
+    }
+
+    private async void OpenQuickAction(QuickAction action, InputTarget target)
+    {
+        if (Exiting || Keyboard.Paused || _quickActionOpen || target != InputTarget.Current()) return;
+        _quickActionOpen = true;
+        try
+        {
+            if (action == QuickAction.Insert)
+            {
+                var menu = new InsertMenu(Settings, target.Window);
+                if (menu.ShowDialog() == true && menu.Output is { } output)
+                {
+                    // Browsers restore focus to their renderer after the owned window closes.
+                    // Wait only while the source is regaining focus; never activate a different app.
+                    bool inserted = false;
+                    for (int attempt = 0; attempt < 40; attempt++)
+                    {
+                        var window = NativeMethods.GetForegroundWindow();
+                        if (window != 0 && window != target.Window) break;
+                        if (InputTarget.Current() == target && NativeMethods.GetAsyncKeyState(0x0D) >= 0)
+                        {
+                            inserted = Keyboard.Insert(target, output);
+                            break;
+                        }
+                        await Task.Delay(15);
+                    }
+                    if (!inserted && !Exiting) Notify("Couldn’t insert at the original cursor. Focus the field and open the menu again.");
+                }
+            }
+            else
+            {
+                (string text, string? hint) = ("", "The app didn’t provide selected text in time. You can paste it below.");
+                if (Interlocked.Exchange(ref _readingSelection, 1) == 0)
+                {
+                    var read = Task.Run(() =>
+                    {
+                        try { return target.ReadSelection(); }
+                        finally { Interlocked.Exchange(ref _readingSelection, 0); }
+                    });
+                    try { (text, hint) = await read.WaitAsync(TimeSpan.FromSeconds(3)); }
+                    catch (TimeoutException) { }
+                }
+                if (Exiting || Keyboard.Paused || target != InputTarget.Current()) return;
+                var editor = new ReplacementEditor(null, null, "", text) { Title = "Save selection as replacement" };
+                new WindowInteropHelper(editor).Owner = target.Window;
+                if (hint != null) editor.ShowError(hint);
+                editor.ShowDialog();
+            }
+        }
+        finally { _quickActionOpen = false; }
     }
 
     internal void OpenSettings()
@@ -106,13 +167,19 @@ public partial class App : Application
             bool replacementsChanged = !ReferenceEquals(Settings.Replacements, next.Replacements) ||
                 Settings.ReplacementsEnabled != next.ReplacementsEnabled ||
                 !ReferenceEquals(Settings.ReplacementExcludedApps, next.ReplacementExcludedApps);
+            bool hotkeysChanged = Settings.InsertMenuShortcut != next.InsertMenuShortcut ||
+                Settings.SaveSelectionShortcut != next.SaveSelectionShortcut;
+            bool updateHotkeys = hotkeysChanged || next.Paused != Settings.Paused;
             try
             {
+                if (updateHotkeys && !_quickHotkeys.Configure(next) && hotkeysChanged)
+                    throw new InvalidDataException(_quickHotkeys.Warning);
                 if (replacementsChanged) Keyboard.SetReplacements(new(next));
                 SettingsStore.Write(_store.FilePath, next);
             }
             catch
             {
+                if (updateHotkeys) _quickHotkeys.Configure(Settings);
                 if (replacementsChanged) Keyboard.SetReplacements(new(Settings));
                 if (startupChanged) StartupRegistration.Write(previousCommand);
                 throw;
@@ -182,6 +249,7 @@ public partial class App : Application
         Exiting = true;
         _openListener?.Unregister(null);
         _tray?.Dispose();
+        _quickHotkeys?.Dispose();
         Theme?.Dispose();
         Keyboard?.Dispose();
         _openRequest?.Dispose();

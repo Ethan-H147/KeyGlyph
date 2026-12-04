@@ -30,7 +30,8 @@ internal static class Program
             Console.WriteLine("Passed preset, persistence, shortcut routing, and native input batch checks.");
             bool chrome = args.Contains("--chrome"), code = args.Contains("--vscode");
             bool ui = args.Contains("--ui") || args.Contains("--settings");
-            if (args.Contains("--desktop") || ui || chrome || code) DesktopChecks.Run(chrome, code, ui, args.Contains("--ui"));
+            bool quick = args.Contains("--quick-actions");
+            if (quick || args.Contains("--desktop") || ui || chrome || code) DesktopChecks.Run(chrome, code, ui, args.Contains("--ui"), quick);
             return 0;
         }
         catch (Exception ex) { Console.Error.WriteLine(ex); return 1; }
@@ -118,9 +119,21 @@ internal static class Program
         Require(Type(" sig") == null && Type(" ") == shortForm, "Space expansion waits for the delimiter");
         Require(Type(@"word\uin") == command && Type(@" \uin") == command, "Backslash starts a command anywhere");
         Require(Type(" r->s ") == phrase, "Punctuation within a space-triggered abbreviation");
+        Require(Type(" perxs\b\bsonalemail1") == email, "Correcting two letters preserves an instant abbreviation");
+        Require(Type(" sigx\b ") == shortForm, "Backspace restores an abbreviation waiting for Space");
+        Require(Type(" si \bg ") == shortForm, "Deleting an accidental space restores the prefix");
+        Require(Type(" xz\bpersonalemail1") == null, "Backspace inside a word preserves its word boundary");
+        Require(Type(" \\ux\bin") == command, "Correcting a punctuation-led abbreviation");
+        Require(Type("sig ") == shortForm, "An instant replacement ending in a symbol allows the next abbreviation");
+        Require(Type(" personal\temail1") == null, "Tab discards the prefix before focus changes");
+        Require(Type(" si\t\bg ") == null, "Backspace cannot rewind navigation");
+        Require(Type(new string('x', 100) + " perxs\b\bsonalemail1") == email, "Corrections work after the history wraps");
         Type("personal");
         matcher.Reset();
         Require(Type("email1") == null, "Reset discards partial matches");
+        Type(" personalx");
+        matcher.Reset();
+        Require(Type("\bemail1") == null, "Backspace cannot restore a match from a different field");
         Require(!new ReplacementMatcher(library with { ReplacementsEnabled = false }).Active, "Independent expansion toggle");
         Reject<InvalidDataException>(() => (library with { Replacements = [email, email with { Trigger = email.Trigger.ToUpperInvariant() }] }).Checked());
         Reject<InvalidDataException>(() => (library with { Replacements = [email, email with { Trigger = "personal" }] }).Checked());
@@ -208,6 +221,13 @@ internal static class Program
             Require(original.AlphabetToggleKey == Key.F8 && SettingsStore.Read(path).AlphabetToggleKey == Key.F8, "New libraries default to F8");
             File.WriteAllText(path, """{"version":1,"bindings":[]}""");
             Require(SettingsStore.Read(path).AlphabetToggleKey == Key.F8, "Older libraries inherit F8");
+            Require(SettingsStore.Read(path).InsertMenuShortcut == Shortcut.InsertMenu, "Older libraries gain the insert menu");
+            File.WriteAllText(path, """{"version":1,"bindings":[{"id":"mine","name":"Mine","category":"Custom","output":"!","shortcut":{"modifiers":"Ctrl, Alt","key":"Space"}}]}""");
+            var existingShortcut = SettingsStore.Read(path);
+            Require(existingShortcut.InsertMenuShortcut == null && existingShortcut.Bindings.Single().Enabled, "An existing binding keeps its quick shortcut");
+            SettingsStore.Write(path, existingShortcut);
+            Require(SettingsStore.Read(path).InsertMenuShortcut == null, "An Off shortcut survives export");
+            Reject<InvalidDataException>(() => (original with { SaveSelectionShortcut = original.InsertMenuShortcut }).Checked());
             File.WriteAllText(path, """{"version":1,"greekToggleKey":"F7","bindings":[]}""");
             var legacy = SettingsStore.Read(path);
             Require(legacy.AlphabetToggleKey == Key.F7 && legacy.Alphabet == TypingAlphabet.Greek, "Legacy toggle is retained and Greek is the default");

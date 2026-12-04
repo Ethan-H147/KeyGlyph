@@ -11,15 +11,6 @@ namespace KeyGlyph.Input;
 // Owned by the keyboard thread. Mouse clicks invalidate a partial match even in the same edit field.
 internal sealed class TextExpansion : IDisposable
 {
-    [StructLayout(LayoutKind.Sequential)]
-    private struct GuiInfo
-    {
-        public int Size, Flags;
-        public nint Active, Focus, Capture, MenuOwner, MoveSize, Caret;
-        public int Left, Top, Right, Bottom;
-    }
-    [DllImport("user32.dll")] private static extern bool GetGUIThreadInfo(uint thread, ref GuiInfo info);
-    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out uint process);
     [DllImport("user32.dll")] private static extern nint GetKeyboardLayout(uint thread);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern int ToUnicodeEx(uint key, uint scan, byte[] state, [Out] char[] buffer, int size, uint flags, nint layout);
@@ -47,7 +38,8 @@ internal sealed class TextExpansion : IDisposable
 
     private nint OnMouse(int code, nint message, nint data)
     {
-        if (code >= 0 && message != 0x0200) Reset();
+        const int move = 0x0200, wheel = 0x020A, horizontalWheel = 0x020E;
+        if (code >= 0 && message is not (move or wheel or horizontalWheel)) Reset();
         return CallNextHookEx(0, code, message, data);
     }
     internal void Reset() => _matcher.Reset();
@@ -79,6 +71,12 @@ internal sealed class TextExpansion : IDisposable
         if (window != _window || info.Focus != _field) Reset();
         _window = window;
         _field = info.Focus;
+        if (vk == 0x08)
+        {
+            if (held == HeldKeys.None) _matcher.Advance('\b');
+            else Reset();
+            return null;
+        }
         _keys[0x10] = held == HeldKeys.None ? (byte)0 : (byte)128;
         int length = ToUnicodeEx((uint)vk, scan, _keys, _chars, _chars.Length, 4, GetKeyboardLayout(thread));
         // Trigger matching ignores case, so the Caps Lock toggle bit is immaterial.

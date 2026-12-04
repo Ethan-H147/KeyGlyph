@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -55,10 +56,15 @@ public sealed class SettingsStore(string path)
             var legacyKey = migrated["greekToggleKey"];
             migrated.Remove("greekToggleKey");
             if (!migrated.ContainsKey("alphabetToggleKey")) migrated["alphabetToggleKey"] = legacyKey;
-            return migrated.Deserialize<LibrarySettings>(Options)!.Checked();
+            root = JsonSerializer.SerializeToElement(migrated);
         }
-        return (root.Deserialize<LibrarySettings>(Options)
-            ?? throw new InvalidDataException("The bindings file is empty.")).Checked();
+        var settings = root.Deserialize<LibrarySettings>(Options) ?? throw new InvalidDataException("The bindings file is empty.");
+        // An existing library keeps any symbol already assigned to a new default shortcut.
+        if (!root.TryGetProperty("insertMenuShortcut", out _) && settings.Bindings?.Any(b => b is { Enabled: true } && b.Shortcut == Shortcut.InsertMenu) == true)
+            settings = settings with { InsertMenuShortcut = null };
+        if (!root.TryGetProperty("saveSelectionShortcut", out _) && settings.Bindings?.Any(b => b is { Enabled: true } && b.Shortcut == Shortcut.SaveSelection) == true)
+            settings = settings with { SaveSelectionShortcut = null };
+        return settings.Checked();
     }
 
     public static void Write(string path, LibrarySettings settings)

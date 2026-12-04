@@ -11,11 +11,11 @@ public partial class ReplacementEditor : Window
     private readonly App _app = (App)Application.Current;
     private readonly TextReplacement? _original;
     internal TextReplacement? Saved { get; private set; }
-    internal ReplacementEditor(Window owner, TextReplacement? original, string trigger, string output,
+    internal ReplacementEditor(Window? owner, TextReplacement? original, string trigger, string output,
         bool afterSpace = false, bool enabled = true)
     {
         InitializeComponent();
-        Owner = owner;
+        if (owner != null) Owner = owner;
         _original = original;
         DeleteRule.Visibility = original is null ? Visibility.Collapsed : Visibility.Visible;
         Title = original is not null ? "Edit replacement" : trigger == "personalemail1" ? "Set up personal email" : "Add replacement";
@@ -48,5 +48,5 @@ public partial class ReplacementEditor : Window
         if (_app.TryChange(s => s with { Replacements = s.Replacements.Where(r => r != _original).ToArray() }, out var error)) DialogResult = true;
         else ShowError(error);
     }
-    private void ShowError(string error) { Error.Text = error; Error.Visibility = Visibility.Visible; }
+    internal void ShowError(string error) { Error.Text = error; Error.Visibility = Visibility.Visible; }
 }

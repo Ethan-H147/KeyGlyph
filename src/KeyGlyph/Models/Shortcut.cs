@@ -11,6 +11,8 @@ public enum ChordModifiers { None = 0, Ctrl = 1, Alt = 2, Shift = 4, RightAlt = 
 public readonly record struct Shortcut(ChordModifiers Modifiers, Key Key)
 {
     public static readonly Shortcut Pause = new(ChordModifiers.Ctrl | ChordModifiers.Alt, Key.F12);
+    public static readonly Shortcut InsertMenu = new(ChordModifiers.Ctrl | ChordModifiers.Alt, Key.Space);
+    public static readonly Shortcut SaveSelection = new(ChordModifiers.Ctrl | ChordModifiers.Alt, Key.Insert);
     private const ChordModifiers Supported = ChordModifiers.Ctrl | ChordModifiers.Alt | ChordModifiers.Shift
         | ChordModifiers.RightAlt | ChordModifiers.CapsLock;
 

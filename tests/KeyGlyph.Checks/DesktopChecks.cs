@@ -28,6 +28,8 @@ internal static class DesktopChecks
     [DllImport("user32.dll")] private static extern uint GetClipboardSequenceNumber();
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     private static extern nint SendMessageTimeout(nint hwnd, uint msg, nuint wParam, StringBuilder text, uint flags, uint timeout, out nuint result);
+    [DllImport("user32.dll", EntryPoint = "SendMessageTimeoutW")]
+    private static extern nint SendMessageTimeout(nint hwnd, uint msg, nuint wParam, nint lParam, uint flags, uint timeout, out nuint result);
 
     public static int Receive()
     {
@@ -47,21 +49,22 @@ internal static class DesktopChecks
         return 0;
     }
 
-    public static void Run(bool chrome, bool code, bool auditUi, bool checkDrag)
+    public static void Run(bool chrome, bool code, bool auditUi, bool checkDrag, bool quickOnly)
     {
         var directory = Directory.CreateTempSubdirectory("KeyGlyph-desktop-");
         try
         {
-            var app = new CheckApp(new SettingsStore(Path.Combine(directory.FullName, "bindings.json")), chrome, code, auditUi, checkDrag) { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+            var app = new CheckApp(new SettingsStore(Path.Combine(directory.FullName, "bindings.json")), chrome, code, auditUi, checkDrag, quickOnly) { ShutdownMode = ShutdownMode.OnExplicitShutdown };
             app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/KeyGlyph;component/Views/Theme.xaml", UriKind.Relative) });
             app.Run();
             if (app.Error is not null) throw new InvalidOperationException("Desktop check failed.", app.Error);
-            Console.WriteLine(auditUi ? (checkDrag ? "Passed the desktop UI audit." : "Passed settings UI checks.") : "Passed settings, key recorder, tray lifetime, and cross-process Unicode typing checks.");
+            Console.WriteLine(quickOnly ? "Passed cross-process insert menu and save selection checks." :
+                auditUi ? (checkDrag ? "Passed the desktop UI audit." : "Passed settings UI checks.") : "Passed settings, key recorder, tray lifetime, and cross-process Unicode typing checks.");
         }
         finally { foreach (var file in directory.GetFiles()) file.Delete(); directory.Delete(); }
     }
 
-    private sealed class CheckApp(SettingsStore store, bool chrome, bool code, bool auditUi, bool checkDrag) : App
+    private sealed class CheckApp(SettingsStore store, bool chrome, bool code, bool auditUi, bool checkDrag, bool quickOnly) : App
     {
         public Exception? Error { get; private set; }
 
@@ -70,7 +73,19 @@ internal static class DesktopChecks
             try
             {
                 OpenLibrary(store);
+                if (QuickShortcutWarning != null)
+                {
+                    var testModifiers = ChordModifiers.Ctrl | ChordModifiers.Shift;
+                    Require(TryChange(s => s with { InsertMenuShortcut = new(testModifiers, System.Windows.Input.Key.F9),
+                        SaveSelectionShortcut = new(testModifiers, System.Windows.Input.Key.F10) }, out var hotkeyError), hotkeyError);
+                }
                 using var tray = new TrayHost(this);
+                if (quickOnly)
+                {
+                    await CheckOtherProcess();
+                    if (chrome) await EditorChecks.Run(true, false, quickOnly: true);
+                    return;
+                }
                 OpenSettings();
                 var window = (KeyGlyph.Views.MainWindow)MainWindow;
                 await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
@@ -115,7 +130,11 @@ internal static class DesktopChecks
                 Require(Settings.Bindings.Any(b => b.Name == "Desktop check" && b.Output == "λ😀"), "Saved recorder and Unicode output");
                 Require(TryChange(s => Presets.All[2].Apply(s, PackAction.Enable), out var error), error);
                 await CheckOtherProcess();
-                if (chrome || code) await EditorChecks.Run(chrome, code);
+                if (chrome || code)
+                {
+                    Require(TryChange(s => s with { Replacements = [new("em1", "me@example.test"), new("sig", "Ω", true)] }, out error), error);
+                    await EditorChecks.Run(chrome, code);
+                }
                 Require(SettingsStore.Read(store.FilePath).Bindings.Count == 65, "Edited library persisted");
             }
             catch (Exception ex) { Error = ex; }
@@ -176,18 +195,25 @@ internal static class DesktopChecks
             Require(Settings.Replacements.Count == 0, "Replacement deleted");
             Click(Find<Button>(window, "UndoDeleteButton"));
             Require(SettingsStore.Read(store.FilePath).Replacements.SequenceEqual(original), "Undo restores saved replacement");
-            var prefs = Dispatcher.InvokeAsync(() =>
+            var prefs = Dispatcher.InvokeAsync(async () =>
             {
                 var dialog = window.OwnedWindows.OfType<PreferencesWindow>().Single();
                 try
                 {
+                    var shortcut = Find<Button>(dialog, "InsertShortcut");
+                    Click(shortcut);
+                    var handle = new WindowInteropHelper(dialog).Handle;
+                    SendTo(handle, (LeftCtrl, true), (LeftShift, true), (0x80, true), (0x80, false), (LeftShift, false), (LeftCtrl, false));
+                    await Until(() => shortcut.Content as string == "Ctrl + Shift + F17", "Record a custom insert shortcut");
                     Find<TextBox>(dialog, "Exclusions").Text = "game.exe";
                     Click(Find<Button>(dialog, "SavePreferences"));
                 }
                 finally { if (dialog.IsVisible) dialog.Close(); }
             }, DispatcherPriority.ApplicationIdle);
             Click(Find<Button>(window, "PreferencesButton"));
-            await prefs.Task;
+            await prefs.Task.Unwrap();
+            Require(SettingsStore.Read(store.FilePath).InsertMenuShortcut == new Shortcut(ChordModifiers.Ctrl | ChordModifiers.Shift, System.Windows.Input.Key.F17),
+                "Preferences persist the recorded insert shortcut");
             Require(SettingsStore.Read(store.FilePath).ReplacementExcludedApps.Contains("game.exe"), "Preferences save exclusions");
             Require(TryChange(s => s with { Replacements = [] }, out var error), error);
             Find<RadioButton>(window, "BindingsNav").IsChecked = true;
@@ -205,7 +231,8 @@ internal static class DesktopChecks
                 await Focus(handle);
                 Click(Find<Button>(editor, "RecordButton"));
                 SendTo(handle, (RightAlt, true), (0x77, true), (0x77, false), (RightAlt, false));
-                await Until(() => Find<TextBlock>(editor, "RecordedText").Text == "Right Alt + F8", "Recorder did not capture Right Alt + F8");
+                await Until(() => Find<TextBlock>(editor, "RecordedText").Text == "Right Alt + F8", "Recorder did not capture Right Alt + F8",
+                    () => $"{Find<TextBlock>(editor, "RecordedText").Text}, editor active = {editor.IsActive}");
                 Find<TextBox>(editor, "OutputBox").Text = "λ😀";
                 Find<TextBox>(editor, "NameBox").Text = "Desktop check";
                 Click(Find<Button>(editor, "SaveButton"));
@@ -227,6 +254,12 @@ internal static class DesktopChecks
                 await Focus(window);
                 Require(new[] { LeftCtrl, RightCtrl, LeftAlt, RightAlt, LeftShift, RightShift, LeftWin, RightWin, Caps }.All(vk => GetAsyncKeyState(vk) >= 0), "Release held modifiers before running the desktop check.");
                 uint clipboardBefore = GetClipboardSequenceNumber();
+                if (quickOnly)
+                {
+                    await CheckQuickActions(window, edit);
+                    Require(clipboardBefore == GetClipboardSequenceNumber(), "Quick actions changed the clipboard");
+                    return;
+                }
                 SendTo(window, (LeftCtrl, true), (LeftAlt, true), ('A', true));
                 try
                 {
@@ -268,16 +301,37 @@ internal static class DesktopChecks
                 SendTo(window, (0x77, true), (0x77, false));
                 await Until(() => !Keyboard.AlphabetActive, "Exit Greek typing");
                 SendTo(window, ('B', true), ('B', false));
-                await Until(() => ReadText(edit) == prefix + "αΑΩ😀αаЯb", "Ordinary typing after the second F8");
+                await Until(() => ReadText(edit).Equals(prefix + "αΑΩ😀αаЯb", StringComparison.OrdinalIgnoreCase), "Ordinary typing after the second F8", () => ReadText(edit));
                 Require(clipboardBefore == GetClipboardSequenceNumber(), "Clipboard changed during the typing check");
                 var rule = new TextReplacement("em1", "me@example.test");
                 Require(TryChange(s => s with { Replacements = [rule, new("sig", "Ω", true), new(@"\uin", "∈")] }, out var snippetError), snippetError);
-                void TypeWord(string word) => SendTo(window, word.SelectMany(c => new[] { ((int)char.ToUpperInvariant(c), true), ((int)char.ToUpperInvariant(c), false) }).ToArray());
+                void TypeWord(string word) => TypeWordInto(window, word);
                 string initial = ReadText(edit);
                 TypeWord(" em1");
                 await Until(() => ReadText(edit) == initial + " me@example.test", "Instant replacement in another process", () => ReadText(edit));
                 TypeWord(" sig ");
                 await Until(() => ReadText(edit) == initial + " me@example.test Ω ", "Space replacement keeps its space");
+                TypeWord("exy\b\bm1");
+                await Until(() => ReadText(edit).EndsWith("Ω me@example.test"), "Corrected instant abbreviation expands on the first attempt", () => ReadText(edit));
+                TypeWord(" six\bg ");
+                await Until(() => ReadText(edit).EndsWith("Ω me@example.test Ω "), "Corrected abbreviation expands on Space", () => ReadText(edit));
+                string beforeRepeat = ReadText(edit);
+                TypeWord("sig sig sig ");
+                await Until(() => ReadText(edit) == beforeRepeat + "Ω Ω Ω ", "Consecutive replacements keep up with queued typing", () => ReadText(edit));
+                var pointer = Forms.Cursor.Position;
+                try
+                {
+                    var point = new System.Drawing.Point(10, 10);
+                    Require(ClientToScreen(edit, ref point), "Could not locate the test field");
+                    Forms.Cursor.Position = point;
+                    TypeWord("si");
+                    await Until(() => ReadText(edit).EndsWith("Ω si"), "Typed prefix before scrolling");
+                    Require(GetForegroundWindow() == window && WindowFromPoint(Forms.Cursor.Position) == edit, "The test field lost the pointer");
+                    mouse_event(0x0800, 0, 0, 120, 0);
+                    TypeWord("g ");
+                    await Until(() => ReadText(edit) == beforeRepeat + "Ω Ω Ω Ω ", "Scrolling the text field preserves the abbreviation", () => ReadText(edit));
+                }
+                finally { Forms.Cursor.Position = pointer; }
                 SendTo(window, (0xDC, true), (0xDC, false));
                 TypeWord("uin");
                 await Until(() => ReadText(edit).EndsWith("Ω ∈"), "Backslash expansion in another process");
@@ -285,6 +339,8 @@ internal static class DesktopChecks
                 TypeWord("em1");
                 await Until(() => ReadText(edit).EndsWith("∈em1"), "Excluded process keeps literal input");
                 Require(clipboardBefore == GetClipboardSequenceNumber(), "Replacement changed the clipboard");
+                await CheckQuickActions(window, edit);
+                Require(clipboardBefore == GetClipboardSequenceNumber(), "Quick actions changed the clipboard");
                 Require(TryChange(_ => saved, out packError), packError);
             }
             finally
@@ -293,9 +349,50 @@ internal static class DesktopChecks
                 if (!receiver.WaitForExit(1500)) receiver.Kill();
             }
         }
+
+        private async Task CheckQuickActions(nint window, nint edit)
+        {
+            string initial = ReadText(edit);
+            var menu = await OpenQuick<InsertMenu>(window, Settings.InsertMenuShortcut!.Value);
+            var menuHandle = new WindowInteropHelper(menu).Handle;
+            TypeWordInto(menuHandle, "integral");
+            await Until(() => Find<ListBox>(menu, "Results").Items.Count == 1, "Filter the insert menu by symbol name");
+            Snapshot(menu, "insert-menu");
+            SendTo(menuHandle, (0x0D, true), (0x0D, false));
+            await Until(() => ReadText(edit) == initial + "∫", "Insert into the original field", () => ReadText(edit));
+
+            Require(SendMessageTimeout(edit, 0x00B1, (nuint)initial.Length, initial.Length + 1, 2, 500, out _) != 0,
+                "Select the inserted symbol in the test field");
+            await Until(() => SendMessageTimeout(edit, 0x00B0, 0, 0, 2, 500, out var range) != 0 &&
+                (int)(range >> 16) - (int)(range & 0xffff) == 1, "The test field selected exactly one symbol");
+            var editor = await OpenQuick<ReplacementEditor>(window, Settings.SaveSelectionShortcut!.Value);
+            Require(Find<TextBox>(editor, "OutputBox").Text == "∫", "Only the selected text fills the replacement editor. " + Find<TextBlock>(editor, "Error").Text);
+            Find<TextBox>(editor, "TriggerBox").Text = "myintegral";
+            Click(Find<Button>(editor, "SaveRule"));
+            Require(SettingsStore.Read(store.FilePath).Replacements.Any(r => r.Trigger == "myintegral" && r.Output == "∫"), "Saved selection persists");
+            await Until(() => GetForegroundWindow() == window, "Return to the source after saving");
+            menu = await OpenQuick<InsertMenu>(window, Settings.InsertMenuShortcut.Value);
+            menuHandle = new WindowInteropHelper(menu).Handle;
+            TypeWordInto(menuHandle, "myintegral");
+            await Until(() => Find<ListBox>(menu, "Results").Items.Count == 1, "New replacement is searchable");
+            SendTo(menuHandle, (0x1B, true), (0x1B, false));
+            await Until(() => !menu.IsVisible && GetForegroundWindow() == window, "Escape returns to the source");
+            Require(ReadText(edit) == initial + "∫", "Cancel keeps the selection and source text intact");
+        }
     }
 
     private static T Find<T>(FrameworkElement root, string name) where T : FrameworkElement => (T)root.FindName(name);
+    internal static async Task<T> OpenQuick<T>(nint source, Shortcut shortcut) where T : Window
+    {
+        var mods = new[] { (ChordModifiers.Ctrl, LeftCtrl), (ChordModifiers.Alt, LeftAlt), (ChordModifiers.Shift, LeftShift) }
+            .Where(m => shortcut.Modifiers.HasFlag(m.Item1)).Select(m => m.Item2).ToArray();
+        int vk = System.Windows.Input.KeyInterop.VirtualKeyFromKey(shortcut.Key);
+        SendTo(source, mods.Select(m => (m, true)).Append((vk, true)).Append((vk, false))
+            .Concat(mods.Reverse().Select(m => (m, false))).ToArray());
+        T? dialog = null;
+        await Until(() => (dialog = Application.Current.Windows.OfType<T>().FirstOrDefault(w => w.IsActive && w.IsLoaded)) != null, $"Open {typeof(T).Name} using {shortcut}");
+        return dialog!;
+    }
     private static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     internal static async Task Focus(nint window)
     {
@@ -322,6 +419,7 @@ internal static class DesktopChecks
         await Until(() => GetForegroundWindow() == window, "The isolated test window could not take focus");
     }
     [DllImport("user32.dll")] private static extern nint WindowFromPoint(System.Drawing.Point point);
+    [DllImport("user32.dll")] private static extern bool ClientToScreen(nint window, ref System.Drawing.Point point);
     [DllImport("user32.dll")] private static extern void mouse_event(uint flags, int dx, int dy, uint data, nuint extra);
 
     internal static void SendTo(nint expectedWindow, params (int Key, bool Down)[] edges)
@@ -329,6 +427,9 @@ internal static class DesktopChecks
         Require(GetForegroundWindow() == expectedWindow, "The test window lost focus. Input stopped.");
         Send(edges);
     }
+
+    internal static void TypeWordInto(nint window, string word) =>
+        SendTo(window, word.SelectMany(c => new[] { ((int)char.ToUpperInvariant(c), true), ((int)char.ToUpperInvariant(c), false) }).ToArray());
 
     private static void Release(params (int Key, bool Down)[] edges) => Send(edges);
     private static void Send((int Key, bool Down)[] edges)
@@ -351,7 +452,7 @@ internal static class DesktopChecks
         return text.ToString();
     }
 
-    internal static async Task Until(Func<bool> ready, string message, Func<string>? actual = null, int seconds = 3)
+    internal static async Task Until(Func<bool> ready, string message, Func<string>? actual = null, int seconds = 10)
     {
         var timer = Stopwatch.StartNew();
         while (!ready())

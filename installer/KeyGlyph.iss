@@ -1,8 +1,9 @@
-#define AppVersion "0.1.0"
+#define AppVersion "0.2.0"
 [Setup]
 AppId={{02684ACA-E4A7-45BB-BEC3-1F6EC7450A9A}
 AppName=KeyGlyph
 AppVersion={#AppVersion}
+VersionInfoVersion={#AppVersion}.0
 AppPublisher=KeyGlyph
 AppPublisherURL=https://github.com/Ethan-H147/KeyGlyph
 DefaultDirName={localappdata}\Programs\KeyGlyph

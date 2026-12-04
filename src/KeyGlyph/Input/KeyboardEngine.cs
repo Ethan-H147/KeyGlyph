@@ -72,6 +72,12 @@ internal sealed class KeyboardEngine : IDisposable
     public void Record(nint window, Action<Decision> receive) => Volatile.Write(ref _capture, new(window, receive));
     public void EndRecording() => Volatile.Write(ref _capture, null);
     public void SetLayoutEditor(nint window) => Volatile.Write(ref _layoutEditor, window);
+    internal bool Insert(InputTarget target, string text) => _pump!.Invoke(() =>
+    {
+        if (Paused || target != InputTarget.Current()) return false;
+        _expansion.Reset();
+        return UnicodeSender.Type(text, _state.Held);
+    });
 
     private void RefreshHeldKeys()
     {

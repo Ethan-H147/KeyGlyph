@@ -42,6 +42,8 @@ public sealed record LibrarySettings
     public const int MaxOutputLength = 1024;
     public required int Version { get; init; }
     public bool Paused { get; init; }
+    public Shortcut? InsertMenuShortcut { get; init; } = Shortcut.InsertMenu;
+    public Shortcut? SaveSelectionShortcut { get; init; } = Shortcut.SaveSelection;
     public System.Windows.Input.Key AlphabetToggleKey { get; init; } = System.Windows.Input.Key.F8;
     public TypingAlphabet Alphabet { get; init; } = TypingAlphabet.Greek;
     public ChordModifiers GreekModifier { get; init; } = ChordModifiers.Ctrl | ChordModifiers.Alt;
@@ -76,6 +78,12 @@ public sealed record LibrarySettings
         }
         if (Bindings is null || Bindings.Count > 4096)
             throw new InvalidDataException("A library must contain a list of up to 4,096 bindings.");
+        if (InsertMenuShortcut is not null && InsertMenuShortcut == SaveSelectionShortcut)
+            throw new InvalidDataException("Choose different shortcuts for the insert menu and saving a selection.");
+        foreach (var action in new[] { InsertMenuShortcut, SaveSelectionShortcut })
+            if (action is { } chord && (!chord.IsValid || chord == Shortcut.Pause ||
+                (chord.Modifiers & (ChordModifiers.CapsLock | ChordModifiers.RightAlt)) != 0))
+                throw new InvalidDataException("Quick actions need a Ctrl, Alt, or Shift shortcut. The pause shortcut is reserved.");
         if (Replacements is null || Replacements.Count > 1024)
             throw new InvalidDataException("A library can contain up to 1,024 text replacements.");
         if (ReplacementExcludedApps == null || ReplacementExcludedApps.Count > 128 ||
@@ -113,6 +121,8 @@ public sealed record LibrarySettings
                 throw new InvalidDataException($"Enter valid Unicode text of 1 to {MaxOutputLength:N0} UTF-16 units for {binding.Name}.");
             if (binding.Enabled && !enabled.TryAdd(binding.Shortcut, binding.Name))
                 throw new InvalidDataException($"{binding.Shortcut} is assigned to both “{enabled[binding.Shortcut]}” and “{binding.Name}”. Disable one binding or choose another shortcut.");
+            if (binding.Enabled && (binding.Shortcut == InsertMenuShortcut || binding.Shortcut == SaveSelectionShortcut))
+                throw new InvalidDataException($"{binding.Shortcut} is also assigned to “{binding.Name}”. Choose a different shortcut in Preferences or change the binding.");
         }
         return this;
     }

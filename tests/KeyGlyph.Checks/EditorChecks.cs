@@ -4,6 +4,9 @@ using System.IO;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Interop;
+using KeyGlyph.Views;
 using static KeyGlyph.Checks.DesktopChecks;
 using static KeyGlyph.Input.NativeMethods;
 
@@ -12,12 +15,12 @@ namespace KeyGlyph.Checks;
 // Optional checks launch isolated profiles with a local page or a scratch text file.
 internal static class EditorChecks
 {
-    public static async Task Run(bool chrome, bool code)
+    public static async Task Run(bool chrome, bool code, bool quickOnly = false)
     {
         var folder = Directory.CreateTempSubdirectory("KeyGlyph-editors-");
         try
         {
-            if (chrome) await CheckChrome(folder.FullName);
+            if (chrome) await CheckChrome(folder.FullName, quickOnly);
             if (code) await CheckCode(folder.FullName);
         }
         finally
@@ -36,7 +39,7 @@ internal static class EditorChecks
         }
     }
 
-    private static async Task CheckChrome(string folder)
+    private static async Task CheckChrome(string folder, bool quickOnly)
     {
         string exe = Locate(@"Google\Chrome\Application\chrome.exe", Environment.SpecialFolder.ProgramFiles,
             Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.LocalApplicationData);
@@ -44,6 +47,11 @@ internal static class EditorChecks
         File.WriteAllText(html, """
             <!doctype html><meta charset="utf-8"><title>KeyGlyph typing check</title>
             <label>KeyGlyph test output <textarea aria-label="KeyGlyph test output" autofocus></textarea></label>
+            <div id="message" role="textbox" aria-label="Message" contenteditable="true"></div>
+            <script>
+              const message = document.getElementById('message');
+              message.oninput = () => { document.title = 'Message [' + message.textContent.replaceAll('\u00a0', ' ') + ']'; };
+            </script>
             """);
         using var process = Start(exe, "--user-data-dir=" + Path.Combine(folder, "chrome"), "--no-first-run",
             "--no-default-browser-check", "--disable-background-networking", "--disable-sync", "--disable-extensions",
@@ -58,10 +66,39 @@ internal static class EditorChecks
             await Until(() => (field = root.FindFirst(TreeScope.Descendants, query)) is not null, "Waiting for the Chrome text field");
             field!.SetFocus();
             var value = (ValuePattern)field.GetCurrentPattern(ValuePattern.Pattern);
+            if (quickOnly)
+            {
+                var settings = ((App)System.Windows.Application.Current).Settings;
+                TypeWordInto(window, "use this phrase");
+                await Until(() => value.Current.Value == "use this phrase", "Type the sample phrase in Chrome");
+                SendTo(window, (LeftCtrl, true), ('A', true), ('A', false), (LeftCtrl, false));
+                var editor = await OpenQuick<ReplacementEditor>(window, settings.SaveSelectionShortcut!.Value);
+                Program.Require(((TextBox)editor.FindName("OutputBox")).Text == "use this phrase", "Capture highlighted text from Chrome");
+                editor.Close();
+                await Until(() => GetForegroundWindow() == window, "Return to the browser");
+                var beforeMenu = KeyGlyph.Input.InputTarget.Current();
+                var menu = await OpenQuick<InsertMenu>(window, settings.InsertMenuShortcut!.Value);
+                var handle = new WindowInteropHelper(menu).Handle;
+                TypeWordInto(handle, "integral");
+                await Until(() => ((TextBox)menu.FindName("Query")).Text.Equals("integral", StringComparison.OrdinalIgnoreCase)
+                    && ((ListBox)menu.FindName("Results")).SelectedIndex == 0, "Find the integral symbol");
+                SendTo(handle, (0x0D, true), (0x0D, false));
+                await Until(() => value.Current.Value == "∫", "Insert over the original browser selection",
+                    () => $"{value.Current.Value}, picked {menu.Output}, same target {beforeMenu == KeyGlyph.Input.InputTarget.Current()}, field focused {field.Current.HasKeyboardFocus}");
+                Console.WriteLine("Passed Chrome selection capture and insertion.");
+                return;
+            }
             SendTo(window, (0x20, true), (0x20, false));
             await Until(() => value.Current.Value == " ", "Chrome ordinary typing before remapping", () => value.Current.Value);
             TypeSample(window);
             await Until(() => value.Current.Value == " αΑλ😀 ", "Chrome text field", () => value.Current.Value);
+            SendTo(window, (0x09, true), (0x09, false));
+            var message = root.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.NameProperty, "Message"));
+            await Until(() => message?.Current.HasKeyboardFocus == true, "Focus the editable browser message");
+            TypeWordInto(window, "ex\bm1");
+            await Until(() => Title(process).Contains("Message [me@example.test]"), "Corrected instant replacement in a browser message", () => Title(process));
+            TypeWordInto(window, " six\bg sig ");
+            await Until(() => Title(process).Contains("Message [me@example.test Ω Ω ]"), "Consecutive after-Space replacements in a browser message", () => Title(process));
             Console.WriteLine("Passed Chrome text-field check.");
         }
         finally { await Close(process); }

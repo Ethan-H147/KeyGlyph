@@ -51,6 +51,16 @@ internal static class NativeMethods
 
     internal delegate nint HookProc(int code, nint message, nint data);
 
+    [StructLayout(LayoutKind.Sequential)]
+    internal struct GuiInfo
+    {
+        public int Size, Flags;
+        public nint Active, Focus, Capture, MenuOwner, MoveSize, Caret;
+        public int Left, Top, Right, Bottom;
+    }
+    [DllImport("user32.dll")] internal static extern bool GetGUIThreadInfo(uint thread, ref GuiInfo info);
+    [DllImport("user32.dll")] internal static extern uint GetWindowThreadProcessId(nint window, out uint process);
+
     [DllImport("user32.dll", SetLastError = true, EntryPoint = "SetWindowsHookExW")]
     public static extern nint SetWindowsHookEx(int hookType, HookProc callback, nint module, uint threadId);
     [DllImport("user32.dll", SetLastError = true)]
